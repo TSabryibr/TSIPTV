@@ -1,0 +1,322 @@
+import { PlaylistStore, getActiveProfileId, getPlaylistConfig, savePlaylistConfig } from "./api/playlist-store.js";
+import { applyDocumentDirection, getLanguage, setLanguage } from "./i18n.js";
+import { FocusManager } from "./nav/focus-manager.js";
+import { AvPlayAdapter } from "./player/avplay-adapter.js";
+import { renderSetupView } from "./views/setup.js";
+import { renderHomeView } from "./views/home.js";
+import { renderLiveView } from "./views/live.js";
+import { renderVodView } from "./views/vod.js";
+import { renderSeriesView } from "./views/series.js";
+import { renderPlayerView } from "./views/player.js";
+import { renderSearchView } from "./views/search.js";
+import { renderWelcomeView } from "./views/welcome.js";
+
+const TIZEN_KEYS = [
+    "MediaPlay",
+    "MediaPause",
+    "MediaPlayPause",
+    "MediaStop",
+    "MediaFastForward",
+    "MediaRewind",
+    "ChannelUp",
+    "ChannelDown"
+];
+
+function registerTizenKeys() {
+    try {
+        if (window.tizen && window.tizen.tvinputdevice) {
+            window.tizen.tvinputdevice.registerKeyBatch(TIZEN_KEYS);
+        }
+    } catch {
+        // Running outside TV or key already registered
+    }
+}
+
+class App {
+    constructor() {
+        this.root = document.getElementById("app");
+        this.toastEl = document.getElementById("toast");
+        this.store = new PlaylistStore();
+        this.focus = new FocusManager();
+        this.player = new AvPlayAdapter();
+        this.currentView = "setup";
+        this.lastBrowseView = "home";
+        this.viewCleanup = null;
+        this.playerController = null;
+        this.toastTimer = null;
+    }
+
+    showToast(message) {
+        if (!this.toastEl) return;
+        this.toastEl.textContent = message;
+        this.toastEl.classList.add("is-visible");
+        if (this.toastTimer) clearTimeout(this.toastTimer);
+        this.toastTimer = setTimeout(() => {
+            this.toastEl.classList.remove("is-visible");
+        }, 2800);
+    }
+
+    toggleLanguage() {
+        const next = getLanguage() === "ar" ? "en" : "ar";
+        setLanguage(next);
+    }
+
+    async connectPlaylist(config) {
+        // Validate by loading first; only persist if login/parse succeeds
+        const tempStore = new PlaylistStore();
+        const data = await tempStore.loadFromConfig(config);
+        const saved = savePlaylistConfig(config);
+        const target = saved || config;
+        this.store.config = target;
+        this.store.data = data;
+        if (target.id) {
+            // Persist to IndexedDB under the newly saved profile id
+            import("./api/catalog-cache.js").then((m) => m.setCachedCatalog(target.id, data)).catch(() => {});
+        }
+    }
+
+    navigate(viewName, params = {}) {
+        if (this.viewCleanup) {
+            this.viewCleanup();
+            this.viewCleanup = null;
+        }
+        if (this.playerController) {
+            this.playerController.cleanup();
+            this.playerController = null;
+        }
+
+        this.focus.clearScopes();
+        this.currentView = viewName;
+        if (viewName === "home" || viewName === "live" || viewName === "vod" || viewName === "series" || viewName === "search") {
+            this.lastBrowseView = viewName;
+        }
+
+        if (viewName === "welcome") {
+            renderWelcomeView(this.root, this);
+        } else if (viewName === "setup") {
+            this.viewCleanup = renderSetupView(this.root, this, params);
+        } else if (viewName === "home") {
+            renderHomeView(this.root, this);
+        } else if (viewName === "live") {
+            this.viewCleanup = renderLiveView(this.root, this);
+        } else if (viewName === "vod") {
+            renderVodView(this.root, this);
+        } else if (viewName === "series") {
+            renderSeriesView(this.root, this);
+        } else if (viewName === "search") {
+            renderSearchView(this.root, this);
+        }
+    }
+
+    playMedia(media) {
+        if (this.viewCleanup) {
+            this.viewCleanup();
+            this.viewCleanup = null;
+        }
+        this.focus.clearScopes();
+        this.currentView = "player";
+        this.playerController = renderPlayerView(this.root, this, media);
+    }
+
+    navigateBackFromPlayer() {
+        if (this.playerController) {
+            this.playerController.cleanup();
+            this.playerController = null;
+        }
+        this.navigate(this.lastBrowseView || "home");
+    }
+
+    handleBack() {
+        if (document.activeElement && document.activeElement.tagName === "INPUT") {
+            document.activeElement.blur();
+            return;
+        }
+        if (this.focus.scopeStack.length > 0) {
+            const top = this.focus.scopeStack[this.focus.scopeStack.length - 1];
+            if (top && top.scope) top.scope.remove();
+            this.focus.popScope();
+            return;
+        }
+        if (this.currentView === "player" && this.playerController) {
+            this.playerController.onRemoteKey("back");
+            return;
+        }
+        if (this.currentView === "live" || this.currentView === "vod" || this.currentView === "series" || this.currentView === "search") {
+            this.navigate("home");
+            return;
+        }
+        if (this.currentView === "setup") {
+            this.navigate("welcome");
+            return;
+        }
+        if (this.currentView === "home") {
+            this.navigate("welcome");
+            return;
+        }
+        if (this.currentView === "welcome") {
+            const backdrop = document.createElement("div");
+            backdrop.className = "modal-backdrop";
+            backdrop.setAttribute("data-focus-scope", "true");
+            backdrop.innerHTML = `
+                <div class="modal-card" style="width:540px;flex-direction:column;gap:22px;">
+                    <h2 style="font-size:32px;font-weight:700;">Exit TSIPTV?</h2>
+                    <div style="display:flex;gap:14px;">
+                        <button id="btn-exit-yes" class="btn btn-primary" data-focusable>Exit</button>
+                        <button id="btn-exit-no" class="btn btn-secondary" data-focusable data-autofocus="true">Cancel</button>
+                    </div>
+                </div>
+            `;
+            backdrop.querySelector("#btn-exit-yes").addEventListener("click", () => {
+                try {
+                    if (window.tizen && window.tizen.application) {
+                        window.tizen.application.getCurrentApplication().exit();
+                    }
+                } catch {
+                    backdrop.remove();
+                    this.focus.popScope();
+                }
+            });
+            backdrop.querySelector("#btn-exit-no").addEventListener("click", () => {
+                backdrop.remove();
+                this.focus.popScope();
+            });
+            document.body.appendChild(backdrop);
+            this.focus.pushScope(backdrop);
+        }
+    }
+
+    bindEvents() {
+        document.addEventListener("keydown", (e) => {
+            const code = e.keyCode;
+            const key = e.key;
+
+            if (code === 10009 || key === "Escape") {
+                e.preventDefault();
+                this.handleBack();
+                return;
+            }
+
+            if (this.currentView === "player" && this.playerController) {
+                if (code === 10252) {
+                    e.preventDefault();
+                    this.playerController.onRemoteKey("playPause");
+                    return;
+                }
+                if (code === 415) {
+                    e.preventDefault();
+                    this.playerController.onRemoteKey("play");
+                    return;
+                }
+                if (code === 19) {
+                    e.preventDefault();
+                    this.playerController.onRemoteKey("pause");
+                    return;
+                }
+                if (code === 413) {
+                    e.preventDefault();
+                    this.playerController.onRemoteKey("stop");
+                    return;
+                }
+                if (code === 417) {
+                    e.preventDefault();
+                    this.playerController.onRemoteKey("ff");
+                    return;
+                }
+                if (code === 412) {
+                    e.preventDefault();
+                    this.playerController.onRemoteKey("rw");
+                    return;
+                }
+                if (code === 427) {
+                    e.preventDefault();
+                    this.playerController.onRemoteKey("chUp");
+                    return;
+                }
+                if (code === 428) {
+                    e.preventDefault();
+                    this.playerController.onRemoteKey("chDown");
+                    return;
+                }
+
+                // Wake hidden OSD on any D-pad/Enter press instead of activating invisible buttons
+                if (
+                    !this.playerController.isOsdVisible() &&
+                    (key === "ArrowLeft" ||
+                        key === "ArrowRight" ||
+                        key === "ArrowUp" ||
+                        key === "ArrowDown" ||
+                        key === "Enter" ||
+                        code === 13)
+                ) {
+                    e.preventDefault();
+                    this.playerController.wakeOsd();
+                    return;
+                }
+            }
+
+            const isInput = document.activeElement && document.activeElement.tagName === "INPUT";
+            if (key === "ArrowLeft") {
+                if (isInput && document.activeElement.selectionStart > 0) return;
+                e.preventDefault();
+                this.focus.move("left");
+            } else if (key === "ArrowRight") {
+                if (isInput && document.activeElement.selectionEnd < document.activeElement.value.length) return;
+                e.preventDefault();
+                this.focus.move("right");
+            } else if (key === "ArrowUp") {
+                e.preventDefault();
+                this.focus.move("up");
+            } else if (key === "ArrowDown") {
+                e.preventDefault();
+                this.focus.move("down");
+            } else if (key === "Enter" || code === 13 || code === 65376) {
+                if (isInput) {
+                    e.preventDefault();
+                    document.activeElement.blur();
+                    this.focus.move("down");
+                    return;
+                }
+                e.preventDefault();
+                this.focus.activate();
+            }
+        });
+
+        document.addEventListener("visibilitychange", () => {
+            if (this.currentView !== "player" && this.currentView !== "live") return;
+            if (document.hidden) {
+                this.player.suspend();
+            } else {
+                this.player.restore();
+            }
+        });
+    }
+
+    async _bootSequence() {
+        this.navigate("welcome");
+    }
+
+    async start() {
+        applyDocumentDirection();
+        registerTizenKeys();
+        this.bindEvents();
+
+        // Guard against Samsung prelaunch firing network requests while hidden
+        if (document.visibilityState === "hidden") {
+            const onVisible = () => {
+                if (!document.hidden) {
+                    document.removeEventListener("visibilitychange", onVisible);
+                    this._bootSequence();
+                }
+            };
+            document.addEventListener("visibilitychange", onVisible);
+            return;
+        }
+
+        await this._bootSequence();
+    }
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+    const app = new App();
+    app.start();
+});

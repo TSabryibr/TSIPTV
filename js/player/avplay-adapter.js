@@ -1,0 +1,391 @@
+/**
+ * Video playback adapter supporting Samsung Tizen AVPlay with HTML5 <video> fallback.
+ */
+export class AvPlayAdapter {
+    constructor() {
+        this.isTizen = Boolean(window.webapis && window.webapis.avplay);
+        this.videoEl = document.getElementById("html5-player");
+        this.objectEl = document.getElementById("av-player");
+        this.state = "IDLE";
+        this.url = "";
+        this.callbacks = {};
+        this.playToken = 0;
+        this.wasPlayingBeforeSuspend = false;
+        this._boundVideoHandlers = false;
+    }
+
+    setCallbacks(callbacks = {}) {
+        this.callbacks = callbacks;
+    }
+
+    _setScreenSaver(enabled) {
+        try {
+            if (window.webapis && window.webapis.appcommon) {
+                const state = enabled
+                    ? window.webapis.appcommon.AppCommonScreenSaverState.SCREEN_SAVER_ON
+                    : window.webapis.appcommon.AppCommonScreenSaverState.SCREEN_SAVER_OFF;
+                window.webapis.appcommon.setScreenSaver(state, () => {}, () => {});
+            }
+        } catch {
+            // Ignore outside Tizen TV
+        }
+    }
+
+    _applyDisplayRect() {
+        if (!this.isTizen) return;
+        const rect = this.customRect || {
+            x: 0,
+            y: 0,
+            width: window.innerWidth || 1920,
+            height: window.innerHeight || 1080
+        };
+        try {
+            window.webapis.avplay.setDisplayRect(rect.x, rect.y, rect.width, rect.height);
+            window.webapis.avplay.setDisplayMethod("PLAYER_DISPLAY_MODE_LETTER_BOX");
+        } catch {
+            // Ignore if unsupported
+        }
+    }
+
+    openAndPlay(url, startPositionMs = 0, customRect = null) {
+        this.close();
+        this.playToken += 1;
+        const token = this.playToken;
+        this.url = url;
+        this.customRect = customRect;
+        this._setScreenSaver(false);
+
+        if (this.isTizen) {
+            if (this.objectEl) {
+                const r = this.customRect || { x: 0, y: 0, width: 1920, height: 1080 };
+                this.objectEl.style.left = `${r.x}px`;
+                this.objectEl.style.top = `${r.y}px`;
+                this.objectEl.style.width = `${r.width}px`;
+                this.objectEl.style.height = `${r.height}px`;
+                this.objectEl.style.position = "fixed";
+                this.objectEl.style.display = "block";
+            }
+            this._openTizen(url, startPositionMs, token);
+        } else {
+            if (this.videoEl) {
+                const r = this.customRect || { x: 0, y: 0, width: 1920, height: 1080 };
+                this.videoEl.style.left = `${r.x}px`;
+                this.videoEl.style.top = `${r.y}px`;
+                this.videoEl.style.width = `${r.width}px`;
+                this.videoEl.style.height = `${r.height}px`;
+                this.videoEl.style.position = "fixed";
+            }
+            this._openHtml5(url, startPositionMs, token);
+        }
+    }
+
+    _openTizen(url, startPositionMs, token) {
+        const avplay = window.webapis.avplay;
+        if (this.objectEl) this.objectEl.style.display = "block";
+        if (this.videoEl) this.videoEl.style.display = "none";
+
+        try {
+            avplay.open(url);
+            this._applyDisplayRect();
+            try {
+                avplay.setStreamingProperty("PREBUFFER_MODE", "2000");
+            } catch {
+                // Optional streaming property
+            }
+
+            avplay.setListener({
+                onbufferingstart: () => {
+                    if (token !== this.playToken) return;
+                    this.callbacks.onBuffering && this.callbacks.onBuffering(true);
+                },
+                onbufferingcomplete: () => {
+                    if (token !== this.playToken) return;
+                    this.callbacks.onBuffering && this.callbacks.onBuffering(false);
+                },
+                oncurrentplaytime: (currentTime) => {
+                    if (token !== this.playToken) return;
+                    const duration = this.getDuration();
+                    this.callbacks.onTimeUpdate && this.callbacks.onTimeUpdate(currentTime, duration);
+                },
+                onstreamcompleted: () => {
+                    if (token !== this.playToken) return;
+                    this.state = "COMPLETED";
+                    this.callbacks.onEnded && this.callbacks.onEnded();
+                },
+                onerror: (eventType) => {
+                    if (token !== this.playToken) return;
+                    this.state = "ERROR";
+                    this.callbacks.onError && this.callbacks.onError(`Playback error: ${eventType}`);
+                }
+            });
+
+            this.state = "PREPARING";
+            avplay.prepareAsync(
+                () => {
+                    if (token !== this.playToken) {
+                        try {
+                            avplay.close();
+                        } catch {
+                            // Already closed
+                        }
+                        return;
+                    }
+                    this.state = "READY";
+                    if (startPositionMs > 0) {
+                        try {
+                            avplay.seekTo(startPositionMs);
+                        } catch {
+                            // Live streams may not support seek
+                        }
+                    }
+                    avplay.play();
+                    this.state = "PLAYING";
+                    this.callbacks.onReady && this.callbacks.onReady(this.getDuration());
+                },
+                (err) => {
+                    if (token !== this.playToken) return;
+                    this.state = "ERROR";
+                    this.callbacks.onError && this.callbacks.onError(`Failed to prepare stream (${err})`);
+                }
+            );
+        } catch (err) {
+            if (token !== this.playToken) return;
+            this.state = "ERROR";
+            this.callbacks.onError && this.callbacks.onError(err.message || "AVPlay error");
+        }
+    }
+
+    _openHtml5(url, startPositionMs, token) {
+        if (!this.videoEl) return;
+        if (this.objectEl) this.objectEl.style.display = "none";
+        this.videoEl.style.display = "block";
+
+        if (!this._boundVideoHandlers) {
+            this._boundVideoHandlers = true;
+            this.videoEl.addEventListener("waiting", () => {
+                this.callbacks.onBuffering && this.callbacks.onBuffering(true);
+            });
+            this.videoEl.addEventListener("playing", () => {
+                this.state = "PLAYING";
+                this.callbacks.onBuffering && this.callbacks.onBuffering(false);
+            });
+            this.videoEl.addEventListener("timeupdate", () => {
+                this.callbacks.onTimeUpdate &&
+                    this.callbacks.onTimeUpdate(this.getCurrentTime(), this.getDuration());
+            });
+            this.videoEl.addEventListener("ended", () => {
+                this.state = "COMPLETED";
+                this.callbacks.onEnded && this.callbacks.onEnded();
+            });
+            this.videoEl.addEventListener("error", () => {
+                this.state = "ERROR";
+                this.callbacks.onError && this.callbacks.onError("Stream failed to load in browser");
+            });
+        }
+
+        this.videoEl.src = url;
+        this.videoEl.onloadedmetadata = () => {
+            if (token !== this.playToken) return;
+            if (startPositionMs > 0 && isFinite(this.videoEl.duration)) {
+                this.videoEl.currentTime = startPositionMs / 1000;
+            }
+            this.videoEl.play().catch((err) => {
+                this.callbacks.onError && this.callbacks.onError(err.message);
+            });
+            this.callbacks.onReady && this.callbacks.onReady(this.getDuration());
+        };
+    }
+
+    play() {
+        if (this.isTizen) {
+            try {
+                const st = window.webapis.avplay.getState();
+                if (st === "PAUSED" || st === "READY") {
+                    window.webapis.avplay.play();
+                    this.state = "PLAYING";
+                }
+            } catch {
+                // Ignore
+            }
+            return;
+        }
+        if (this.videoEl && this.videoEl.paused) {
+            this.videoEl.play().catch(() => {});
+            this.state = "PLAYING";
+        }
+    }
+
+    pause() {
+        if (this.isTizen) {
+            try {
+                if (window.webapis.avplay.getState() === "PLAYING") {
+                    window.webapis.avplay.pause();
+                    this.state = "PAUSED";
+                }
+            } catch {
+                // Ignore
+            }
+            return;
+        }
+        if (this.videoEl && !this.videoEl.paused) {
+            this.videoEl.pause();
+            this.state = "PAUSED";
+        }
+    }
+
+    togglePlayPause() {
+        if (this.isTizen) {
+            try {
+                const st = window.webapis.avplay.getState();
+                if (st === "PLAYING") {
+                    this.pause();
+                    return false;
+                }
+                if (st === "PAUSED" || st === "READY") {
+                    this.play();
+                    return true;
+                }
+            } catch {
+                // Ignore
+            }
+            return this.state === "PLAYING";
+        }
+
+        if (!this.videoEl) return false;
+        if (this.videoEl.paused) {
+            this.play();
+            return true;
+        }
+        this.pause();
+        return false;
+    }
+
+    seekBy(deltaMs) {
+        if (this.isTizen) {
+            const avplay = window.webapis.avplay;
+            try {
+                if (deltaMs >= 0) avplay.jumpForward(deltaMs);
+                else avplay.jumpBackward(Math.abs(deltaMs));
+            } catch {
+                // Ignore for live streams
+            }
+            return;
+        }
+        if (this.videoEl && isFinite(this.videoEl.duration)) {
+            this.videoEl.currentTime = Math.max(
+                0,
+                Math.min(this.videoEl.duration, this.videoEl.currentTime + deltaMs / 1000)
+            );
+        }
+    }
+
+    getCurrentTime() {
+        if (this.isTizen) {
+            try {
+                return window.webapis.avplay.getCurrentTime() || 0;
+            } catch {
+                return 0;
+            }
+        }
+        return this.videoEl ? Math.floor((this.videoEl.currentTime || 0) * 1000) : 0;
+    }
+
+    getDuration() {
+        if (this.isTizen) {
+            try {
+                return window.webapis.avplay.getDuration() || 0;
+            } catch {
+                return 0;
+            }
+        }
+        if (!this.videoEl || !isFinite(this.videoEl.duration)) return 0;
+        return Math.floor(this.videoEl.duration * 1000);
+    }
+
+    getTracks(type = "AUDIO") {
+        if (!this.isTizen) return [];
+        try {
+            const tracks = window.webapis.avplay.getTotalTrackInfo() || [];
+            return tracks.filter((t) => t.type === type);
+        } catch {
+            return [];
+        }
+    }
+
+    selectTrack(type, index) {
+        if (!this.isTizen) return;
+        try {
+            window.webapis.avplay.setSelectTrack(type, index);
+        } catch {
+            // Ignore unsupported track switches
+        }
+    }
+
+    suspend() {
+        this.wasPlayingBeforeSuspend = this.state === "PLAYING";
+        if (this.isTizen) {
+            try {
+                window.webapis.avplay.suspend();
+            } catch {
+                // Ignore
+            }
+        } else if (this.videoEl) {
+            this.videoEl.pause();
+        }
+    }
+
+    restore() {
+        if (!this.url) return;
+        if (this.isTizen) {
+            try {
+                window.webapis.avplay.restore(this.url, this.getCurrentTime(), false);
+                this._applyDisplayRect();
+                if (this.wasPlayingBeforeSuspend) {
+                    window.webapis.avplay.play();
+                    this.state = "PLAYING";
+                }
+            } catch {
+                this.openAndPlay(this.url, this.getCurrentTime(), this.customRect);
+            }
+        } else if (this.videoEl && this.wasPlayingBeforeSuspend) {
+            this.videoEl.play().catch(() => {});
+            this.state = "PLAYING";
+        }
+    }
+
+    close() {
+        this.playToken += 1;
+        this.customRect = null;
+        this.url = "";
+        this._setScreenSaver(true);
+        if (this.isTizen) {
+            try {
+                const avplay = window.webapis.avplay;
+                const st = avplay.getState();
+                if (st !== "NONE" && st !== "IDLE") {
+                    avplay.stop();
+                }
+                avplay.close();
+            } catch {
+                // Already closed
+            }
+            if (this.objectEl) {
+                this.objectEl.style.display = "none";
+                this.objectEl.style.left = "0px";
+                this.objectEl.style.top = "0px";
+                this.objectEl.style.width = "1920px";
+                this.objectEl.style.height = "1080px";
+            }
+        } else if (this.videoEl) {
+            this.videoEl.pause();
+            this.videoEl.removeAttribute("src");
+            this.videoEl.load();
+            this.videoEl.style.display = "none";
+            this.videoEl.style.left = "0px";
+            this.videoEl.style.top = "0px";
+            this.videoEl.style.width = "1920px";
+            this.videoEl.style.height = "1080px";
+        }
+        this.state = "IDLE";
+    }
+}

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LLM Council Report (Round 2) — TSIPTV</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #475569;
+    --border: #e2e8f0;
+    --accent: #1d4ed8;
+    --warn: #b45309;
+    --danger: #b91c1c;
+    --ok: #15803d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 20px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.6;
+  }
+  .container { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px 28px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  h1 { margin: 0 0 8px; font-size: 26px; }
+  h2 { margin: 20px 0 10px; font-size: 19px; color: var(--accent); border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  h2:first-child { margin-top: 0; }
+  p { margin: 8px 0; }
+  ul, ol { margin: 8px 0 12px 22px; }
+  li { margin-bottom: 6px; }
+  code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
+  .meta { color: var(--muted); font-size: 14px; }
+  .callout {
+    background: #fef2f2;
+    border-left: 4px solid var(--danger);
+    padding: 14px 18px;
+    border-radius: 6px;
+    margin-top: 12px;
+  }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; }
+  th { background: #f1f5f9; font-weight: 600; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .b-no { background: #fee2e2; color: var(--danger); }
+  .b-yes { background: #dcfce7; color: var(--ok); }
+  .b-warn { background: #fef3c7; color: var(--warn); }
+  details { border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin-bottom: 10px; background: #fff; }
+  summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+  details[open] summary { margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .footer { text-align: center; color: var(--muted); font-size: 13px; padding: 8px 0 24px; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="card">
+    <div class="meta">LLM COUNCIL BRIEFING (ROUND 2) &bull; 2026-12-26</div>
+    <h1>TSIPTV — Post-Hardening &amp; Option 2 Evaluation</h1>
+    <p class="meta"><strong>Question:</strong> Evaluate the updated TSIPTV Samsung Tizen Smart TV IPTV app (post-hardening &amp; post-Option 2 upgrades). Did these upgrades close the critical gaps, what new bugs/regressions/security holes remain, and is it ready for daily household use or Samsung Seller Office?</p>
+  </div>
+
+  <div class="card">
+    <h2>Chairman's Verdict — Where the Council Agrees</h2>
+    <ul>
+      <li><strong>Not ready for Samsung Seller Office:</strong> <code>config.xml</code> still declares <code>id="http://tsiptv.local/TSIPTV"</code>, <code>&lt;access origin="*"&gt;</code>, and unused <code>application.launch</code>; credentials/PIN sit in plaintext <code>localStorage</code>/IndexedDB; and pairing falls back to public <code>ntfy.sh</code> with no privacy policy.</li>
+      <li><strong>Parental PIN is bypassable security theater:</strong> <code>guardCategoryAccess()</code> only gates clicking category tiles. <code>"all"</code> (default), <code>"favorites"</code>, <code>search.js</code>, <code>player.js</code> recent channels/CH± zapping, and <code>#inp-parental-pin</code> overwrite all bypass the lock.</li>
+      <li><strong>Encrypted QR pairing is dead out of the box &amp; fails open:</strong> No UI sets <code>tsiptv.pairingWebUrl</code>, so users land on raw <code>ntfy.sh</code>; <code>pairing-web/index.html</code> and <code>decryptPairingEnvelope()</code> silently fall back to plaintext on failure.</li>
+      <li><strong>Mini-player &amp; <code>AvPlayAdapter</code> lifecycle leaks:</strong> <code>app.js</code> only calls <code>suspend()</code>/<code>restore()</code> on <code>visibilitychange</code> for <code>currentView === "player"</code> (leaking <code>"live"</code> mini-preview); <code>close()</code> leaves <code>#av-player</code> visible with stale inline <code>customRect</code>; <code>restore()</code> drops <code>this.customRect</code>.</li>
+      <li><strong>XMLTV OOM risk:</strong> <code>loadXmltvEpg</code> buffers full responses via <code>res.text()</code> + regex; 50–150 MB feeds will OOM-crash the TV.</li>
+      <li><strong>Round-1 hygiene landed:</strong> <code>playToken</code>, <code>escapeHtml</code>, stripping <code>streamUrl</code> from <code>tsiptv.resume</code>, <code>deleteProfile</code> purge, <code>catalog-cache.js</code>, and 15/15 Node tests are in place.</li>
+    </ul>
+
+    <h2>Where the Council Clashes</h2>
+    <ul>
+      <li><strong>Household readiness ("close" vs. "not ready"):</strong> <em>The Executor</em> says close for household use; <em>Contrarian</em>, <em>First Principles</em>, and <em>Outsider</em> reject that due to the infinite <code>onError</code> loop, <code>visibilitychange</code> mini-player leak, XMLTV OOM, bypassable PIN, and raw <code>ntfy.sh</code> onboarding.</li>
+      <li><strong>Next phase (living-room OS vs. fix boundaries):</strong> <em>The Expansionist</em> pitches phone remote, EPG grid, catch-up, and webOS/VIDAA ports; all 5 peer reviewers flagged this as the biggest blind spot because core guarantees fail open today.</li>
+      <li><strong>Patching vs. enforcing/deleting:</strong> <em>First Principles</em> insists PIN &amp; crypto must fail closed at the data/playback boundary or be removed from UI.</li>
+    </ul>
+
+    <h2>Blind Spots Caught by Peer Review</h2>
+    <ul>
+      <li><strong>Hard Tizen 6.0 boot crash (<code>SyntaxError</code>):</strong> <code>config.xml</code> declares <code>required_version="6.0"</code> (Chromium 76), yet the code uses 11 <code>?.</code> optional-chaining calls (Chromium 80+), and <code>tizen_web_project.yaml</code> targets <code>10.0</code>.</li>
+      <li><strong>Profile corruption &amp; zombie resurrection:</strong> <code>connectPlaylist()</code> saves before <code>loadFromConfig()</code> validates; <code>setup.js</code> omits <code>saved.id</code> duplicating profiles; <code>_bootSequence()</code> background refresh can resurrect deleted profiles.</li>
+      <li><strong>Dead-stream infinite retry loop:</strong> <code>startMiniPreview</code> in <code>live.js</code> calls <code>openAndPlay(ch.fallbackUrl)</code> inside <code>onError</code> without clearing <code>onError</code>.</li>
+      <li><strong>Home &amp; Modal regressions:</strong> Continue Watching bypasses PIN, fails to resume M3U episodes, and background refresh steals focus; <code>pin-modal.js</code> calls <code>clearScopes()</code> instead of <code>popScope()</code>.</li>
+      <li><strong>Unprotected locks &amp; uncached XMLTV:</strong> <code>#btn-lock-cat</code> toggles lock without PIN; <code>AvPlayAdapter.close()</code> doesn't clear <code>callbacks</code>/<code>url</code>; <code>live.js</code> re-downloads XMLTV on every visit.</li>
+      <li><strong>Seller Office omissions:</strong> Portrait <code>screen.size.normal.1080.1920</code> vs. <code>landscape</code>, no hosted HTTPS URL for <code>pairing-web/index.html</code>, no privacy policy, and IPTV content-rights vetting.</li>
+    </ul>
+
+    <h2>The Recommendation</h2>
+    <p><strong>Treat this strictly as a sideloaded personal beta. Freeze new feature expansion and Seller Office submission until one focused hardening pass fixes:</strong></p>
+    <ol>
+      <li><strong>Boot &amp; lifecycle stability:</strong> Remove <code>?.</code> or align Tizen version; fix <code>startMiniPreview</code> one-shot fallback; handle <code>visibilitychange</code> for <code>"live"</code> mini-preview + full <code>AvPlayAdapter.close()</code>/<code>customRect</code> cleanup; validate before saving profiles + preserve <code>saved.id</code> + guard <code>_bootSequence()</code>; fix <code>pin-modal.js</code> <code>popScope()</code> and M3U episode resume.</li>
+      <li><strong>Enforce or remove security promises:</strong> Enforce Parental PIN in the data/playback layer across all surfaces (or remove it), and host <code>pairing-web/index.html</code> on HTTPS with fail-closed AES-GCM.</li>
+      <li><strong>Bound &amp; cache XMLTV:</strong> Guard against oversized feeds and cache parsed EPG.</li>
+    </ol>
+
+    <div class="callout">
+      <strong>The One Thing to Do First:</strong> Replace the 11 optional-chaining (<code>?.</code>) calls in the app source (or align <code>config.xml</code>'s <code>required_version</code> and <code>tizen_web_project.yaml</code> to the exact minimum Tizen/Chromium version you target), because on Tizen 6.0 (Chromium 76) the app fails to parse on boot with a <code>SyntaxError</code>.
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Advisor Alignment Matrix (Round 2)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Advisor</th>
+          <th>Household / Store</th>
+          <th>Key Findings</th>
+          <th>Peer Review Standing</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>The Contrarian</strong></td>
+          <td><span class="badge b-no">No / No</span></td>
+          <td><code>"all"</code> &amp; <code>search.js</code> PIN bypass, <code>visibilitychange</code> mini-player leak, XMLTV OOM, <code>application.launch</code></td>
+          <td><span class="badge b-yes">Voted Strongest (3/5)</span></td>
+        </tr>
+        <tr>
+          <td><strong>First Principles Thinker</strong></td>
+          <td><span class="badge b-warn">Sideload Only / No</span></td>
+          <td>Fail-open crypto, data-layer PIN enforcement, incompatible product targets</td>
+          <td><span class="badge b-yes">Voted Strongest (1/5)</span></td>
+        </tr>
+        <tr>
+          <td><strong>The Executor</strong></td>
+          <td><span class="badge b-warn">Close / No</span></td>
+          <td><code>restore()</code> dropping <code>customRect</code>, 0-channel preview leak, XMLTV OOM</td>
+          <td><span class="badge b-yes">Voted Strongest (1/5)</span></td>
+        </tr>
+        <tr>
+          <td><strong>The Outsider</strong></td>
+          <td><span class="badge b-no">No / No</span></td>
+          <td>Dead <code>pairingWebUrl</code> UX trap, <code>#inp-parental-pin</code> overwrite, infinite <code>onError</code> loop</td>
+          <td>Critical <code>onError</code> catch</td>
+        </tr>
+        <tr>
+          <td><strong>The Expansionist</strong></td>
+          <td><span class="badge b-yes">Scale OS</span></td>
+          <td>Phone companion bridge, full EPG timeline, 0–9 cold boot, webOS/VIDAA</td>
+          <td><span class="badge b-no">Biggest Blind Spot (5/5)</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Peer Review &amp; Individual Responses</h2>
+    <details>
+      <summary>The Contrarian (Response A)</summary>
+      <p>1. Parental PIN only gates category tiles (`selectedCatId` defaults to `"all"`, `search.js` has zero checks). 2. `app.js` skips `suspend()`/`restore()` on `visibilitychange` during `"live"` mini-preview; `close()` leaves `#av-player` visible with stale inline `customRect`; `restore()` drops `customRect`. 3. `QrPairingSession` defaults to plaintext `ntfy.sh`; `loadXmltvEpg` OOMs on 50–150 MB feeds. 4. `config.xml` has unused `application.launch`, `&lt;access origin="*"&gt;`, and local `id`.</p>
+    </details>
+    <details>
+      <summary>The First Principles Thinker (Response E)</summary>
+      <p>1. Fail-open security theater: no UI sets `tsiptv.pairingWebUrl`, `pairing-web/index.html` and `decryptPairingEnvelope()` downgrade to plaintext. 2. Parental lock bypassed via `"all"`, `"favorites"`, `search.js`, `player.js` recent channels &amp; CH± zapping. 3. Sideloaded player vs. Seller Office are incompatible targets.</p>
+    </details>
+    <details>
+      <summary>The Outsider (Response B)</summary>
+      <p>1. `tsiptv.pairingWebUrl` has no UI, trapping users on raw `ntfy.sh` with 3-message instructions. 2. `#inp-parental-pin` can be overwritten without current PIN; `"all"`/`"favorites"`/`search.js` bypass lock. 3. `startMiniPreview` in `live.js` loops infinitely on `onError` → `fallbackUrl`.</p>
+    </details>
+    <details>
+      <summary>The Executor (Response C)</summary>
+      <p>Round-1 blockers closed (`playToken`, `escapeHtml`, `streamUrl` stripped, `deleteProfile`, `catalog-cache.js`, 15/15 Node tests). Remaining: PIN bypasses, `restore()` dropping `customRect`, 0-channel preview leak, inactive pairing encryption, XMLTV OOM, Seller Office `&lt;access origin="*"&gt;`.</p>
+    </details>
+    <details>
+      <summary>The Expansionist (Response D)</summary>
+      <p>Pitches Phone-to-TV companion bridge, full EPG grid + catch-up, 0–9 keys + auto-tune cold boot, and webOS/VIDAA expansion.</p>
+    </details>
+  </div>
+
+  <div class="footer">Generated by LLM Council (Round 2) &bull; TSIPTV &bull; 2026-12-26</div>
+</div>
+</body>
+</html>

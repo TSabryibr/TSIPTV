@@ -1,0 +1,364 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseM3U } from "../js/api/m3u.js";
+import { loadXtreamPlaylist, loadXtreamSeriesInfo } from "../js/api/xtream.js";
+import {
+    getPlaylistConfig,
+    getResumeList,
+    savePlaylistConfig,
+    saveResumeProgress
+} from "../js/api/playlist-store.js";
+import { PairingAccumulator, parsePairingPayload } from "../js/pairing/qr-pairing.js";
+import { renderQrSvg } from "../js/pairing/qr.js";
+
+function createMemoryStorage() {
+    const map = new Map();
+    return {
+        getItem: (k) => (map.has(k) ? map.get(k) : null),
+        setItem: (k, v) => map.set(k, String(v)),
+        removeItem: (k) => map.delete(k)
+    };
+}
+
+test("parseM3U separates live channels and VOD movies", () => {
+    const sample = `#EXTM3U
+#EXTINF:-1 tvg-id="bbc1" tvg-logo="https://img/bbc.png" group-title="UK News",BBC One
+http://stream.example.com/live/101.ts
+#EXTINF:-1 tvg-logo="https://img/mov.jpg" group-title="Action",The Matrix (1999)
+http://stream.example.com/movie/202.mp4
+`;
+    const result = parseM3U(sample);
+    assert.equal(result.channels.length, 1);
+    assert.equal(result.channels[0].name, "BBC One");
+    assert.equal(result.channels[0].logo, "https://img/bbc.png");
+    assert.equal(result.categories.live[0].name, "UK News");
+
+    assert.equal(result.movies.length, 1);
+    assert.equal(result.movies[0].name, "The Matrix (1999)");
+    assert.equal(result.categories.vod[0].name, "Action");
+});
+
+test("loadXtreamPlaylist normalizes live, vod, and series", async () => {
+    const mockResponses = {
+        "": { user_info: { auth: 1, status: "Active" } },
+        get_live_categories: [{ category_id: "1", category_name: "Sports" }],
+        get_live_streams: [{ stream_id: 55, name: "beIN 1", stream_icon: "", category_id: "1" }],
+        get_vod_categories: [{ category_id: "2", category_name: "Sci-Fi" }],
+        get_vod_streams: [{ stream_id: 77, name: "Dune", container_extension: "mkv", category_id: "2" }],
+        get_series_categories: [{ category_id: "3", category_name: "Drama" }],
+        get_series: [{ series_id: 99, name: "Severance", category_id: "3", cover: "https://img/s.jpg" }]
+    };
+
+    const fakeFetch = async (url) => {
+        const u = new URL(url);
+        const action = u.searchParams.get("action") || "";
+        return {
+            ok: true,
+            json: async () => mockResponses[action]
+        };
+    };
+
+    const data = await loadXtreamPlaylist(
+        { serverUrl: "http://tv.example.com:8080/", username: "ali", password: "123" },
+        fakeFetch
+    );
+    assert.equal(data.channels[0].streamUrl, "http://tv.example.com:8080/live/ali/123/55.m3u8");
+    assert.equal(data.movies[0].streamUrl, "http://tv.example.com:8080/movie/ali/123/77.mkv");
+    assert.equal(data.series[0].name, "Severance");
+
+    const seriesFetch = async () => ({
+        ok: true,
+        json: async () => ({
+            info: { name: "Severance" },
+            episodes: {
+                "1": [{ id: 501, episode_num: 1, title: "Good News", container_extension: "mp4" }]
+            }
+        })
+    });
+    const info = await loadXtreamSeriesInfo(
+        { serverUrl: "http://tv.example.com:8080", username: "ali", password: "123" },
+        99,
+        seriesFetch
+    );
+    assert.equal(info.seasons["1"][0].streamUrl, "http://tv.example.com:8080/series/ali/123/501.mp4");
+});
+
+test("playlist-store persists config and caps resume list at 200", () => {
+    const storage = createMemoryStorage();
+    savePlaylistConfig({ type: "m3u", m3uUrl: "http://example.com/list.m3u" }, storage);
+    const loaded = getPlaylistConfig(storage);
+    assert.equal(loaded.m3uUrl, "http://example.com/list.m3u");
+
+    for (let i = 0; i < 205; i++) {
+        saveResumeProgress(`item-${i}`, { title: `Movie ${i}`, positionMs: 5000, durationMs: 10000 }, storage);
+    }
+    const list = getResumeList(storage);
+    assert.equal(list.length, 200);
+});
+
+test("parsePairingPayload and renderQrSvg handle M3U and Xtream payloads", () => {
+    const m3u = parsePairingPayload("http://example.com/list.m3u8");
+    assert.deepEqual(m3u, { type: "m3u", m3uUrl: "http://example.com/list.m3u8" });
+
+    const xt = parsePairingPayload(
+        JSON.stringify({ type: "xtream", serverUrl: "http://s:80", username: "u", password: "p" })
+    );
+    assert.equal(xt.type, "xtream");
+    assert.equal(xt.username, "u");
+
+    const svg = renderQrSvg("https://ntfy.sh/tsiptv-abc123", 200);
+    assert.match(svg, /^<svg[^>]*viewBox="0 0 \d+ \d+"/);
+});
+
+test("PairingAccumulator accepts 3 separate messages for Xtream login", () => {
+    const acc = new PairingAccumulator();
+    assert.equal(acc.push("tv.example.com:8080").status, "need_username");
+    assert.equal(acc.push("myuser").status, "need_password");
+    const done = acc.push("mypass");
+    assert.equal(done.status, "complete");
+    assert.deepEqual(done.payload, {
+        type: "xtream",
+        serverUrl: "http://tv.example.com:8080",
+        username: "myuser",
+        password: "mypass"
+    });
+});
+
+import {
+    deleteProfile,
+    getProfiles,
+    getRecentChannelIds,
+    isCategoryLocked,
+    isFavorite,
+    isItemWatched,
+    recordRecentChannel,
+    saveProfile,
+    setActiveProfileId,
+    setParentalPin,
+    toggleCategoryLock,
+    toggleFavorite,
+    verifyParentalPin
+} from "../js/api/playlist-store.js";
+import { loadXtreamShortEpg, loadXtreamVodInfo } from "../js/api/xtream.js";
+import { setLanguage, t } from "../js/i18n.js";
+
+test("loadXtreamVodInfo and loadXtreamShortEpg decode metadata and EPG", async () => {
+    const fakeFetch = async (url) => {
+        const action = new URL(url).searchParams.get("action");
+        if (action === "get_vod_info") {
+            return {
+                ok: true,
+                json: async () => ({
+                    info: {
+                        plot: "A mind-bending heist.",
+                        cast: "Leonardo DiCaprio",
+                        director: "Christopher Nolan",
+                        duration: "02:28:00"
+                    }
+                })
+            };
+        }
+        return {
+            ok: true,
+            json: async () => ({
+                epg_listings: [
+                    { title: Buffer.from("News at Ten").toString("base64"), start: "22:00", end: "23:00" },
+                    { title: Buffer.from("Late Show").toString("base64"), start: "23:00", end: "00:00" }
+                ]
+            })
+        };
+    };
+
+    const vod = await loadXtreamVodInfo(
+        { serverUrl: "http://tv.test", username: "u", password: "p" },
+        10,
+        fakeFetch
+    );
+    assert.equal(vod.director, "Christopher Nolan");
+    assert.equal(vod.cast, "Leonardo DiCaprio");
+
+    const epg = await loadXtreamShortEpg(
+        { serverUrl: "http://tv.test", username: "u", password: "p" },
+        55,
+        2,
+        fakeFetch
+    );
+    assert.equal(epg.now.title, "News at Ten");
+    assert.equal(epg.next.title, "Late Show");
+});
+
+test("multi-playlist profiles, favorites, watched, and i18n work cleanly", () => {
+    const storage = createMemoryStorage();
+    const p1 = saveProfile({ type: "m3u", name: "Home", m3uUrl: "http://a/1.m3u" }, storage);
+    const p2 = saveProfile({ type: "m3u", name: "Sports", m3uUrl: "http://a/2.m3u" }, storage);
+    assert.equal(getProfiles(storage).length, 2);
+
+    setActiveProfileId(p1.id, storage);
+    assert.equal(getPlaylistConfig(storage).id, p1.id);
+
+    deleteProfile(p1.id, storage);
+    assert.equal(getProfiles(storage).length, 1);
+    assert.equal(getPlaylistConfig(storage).id, p2.id);
+
+    assert.equal(toggleFavorite("live", "ch-1", storage), true);
+    assert.equal(isFavorite("live", "ch-1", storage), true);
+    assert.equal(toggleFavorite("live", "ch-1", storage), false);
+    assert.equal(isFavorite("live", "ch-1", storage), false);
+
+    saveResumeProgress("ep-1", { positionMs: 9500, durationMs: 10000 }, storage);
+    assert.equal(isItemWatched("ep-1", storage), true);
+
+    setLanguage("ar", storage);
+    assert.equal(t("liveTv", {}, "ar"), "البث المباشر");
+});
+
+import { decryptPairingEnvelope, generateHighEntropyTopic, QrPairingSession } from "../js/pairing/qr-pairing.js";
+import { escapeHtml } from "../js/utils/html.js";
+import { getXmltvNowNext, parseXmltv } from "../js/api/xmltv.js";
+
+test("escapeHtml neutralizes XSS characters", () => {
+    assert.equal(
+        escapeHtml('<img src=x onerror="alert(1)">\'&'),
+        "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&#39;&amp;"
+    );
+});
+
+test("parseM3U assigns deterministic content-hashed IDs across reorders", () => {
+    const chA = `#EXTINF:-1 group-title="News",Channel A\nhttp://tv.test/a.ts`;
+    const chB = `#EXTINF:-1 group-title="Sports",Channel B\nhttp://tv.test/b.ts`;
+    const order1 = parseM3U(`#EXTM3U\n${chA}\n${chB}`);
+    const order2 = parseM3U(`#EXTM3U\n${chB}\n${chA}`);
+
+    assert.equal(order1.channels[0].id, order2.channels[1].id);
+    assert.equal(order1.channels[1].id, order2.channels[0].id);
+});
+
+test("resume does not persist streamUrl and deleteProfile purges scoped state", () => {
+    const storage = createMemoryStorage();
+    const p1 = saveProfile({ type: "xtream", name: "P1", serverUrl: "http://tv.test", username: "u1", password: "secret" }, storage);
+    const p2 = saveProfile({ type: "m3u", name: "P2", m3uUrl: "http://tv.test/p2.m3u" }, storage);
+
+    toggleFavorite("live", "ch-1", storage, p1.id);
+    saveResumeProgress("vod-1", {
+        type: "vod",
+        title: "Test Movie",
+        streamUrl: "http://tv.test/movie/u1/secret/1.mp4",
+        positionMs: 12000,
+        durationMs: 60000
+    }, storage, p1.id);
+
+    const rawResume = storage.getItem("tsiptv.resume");
+    assert.equal(rawResume.includes("secret"), false);
+    assert.equal(isFavorite("live", "ch-1", storage, p2.id), false);
+
+    deleteProfile(p1.id, storage);
+    assert.equal(isFavorite("live", "ch-1", storage, p1.id), false);
+    assert.equal(getResumeList(storage, p1.id).length, 0);
+});
+
+test("QrPairingSession uses high-entropy topic and supports expiry", () => {
+    const t1 = generateHighEntropyTopic(8);
+    assert.equal(t1.topic.length, 7 + 16);
+    const session = new QrPairingSession(() => {}, null, 1000);
+    assert.equal(session.isExpired(Date.now() + 2000), true);
+});
+
+test("loadXtreamShortEpg falls back to get_simple_data_table and picks current program", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const fakeFetch = async (url) => {
+        const action = new URL(url).searchParams.get("action");
+        if (action === "get_short_epg") {
+            return { ok: true, json: async () => ({ epg_listings: [] }) };
+        }
+        return {
+            ok: true,
+            json: async () => ({
+                epg_listings: [
+                    { title: "Earlier Show", start_timestamp: nowSec - 7200, stop_timestamp: nowSec - 3600 },
+                    { title: Buffer.from("Current Match").toString("base64"), start_timestamp: nowSec - 600, stop_timestamp: nowSec + 3000, start: "2026-12-25 23:00:00", end: "2026-12-25 23:59:00" },
+                    { title: "Post-Match Studio", start_timestamp: nowSec + 3000, stop_timestamp: nowSec + 6600 }
+                ]
+            })
+        };
+    };
+
+    const epg = await loadXtreamShortEpg({ serverUrl: "http://tv.test", username: "u", password: "p" }, 55, 6, fakeFetch);
+    assert.equal(epg.now.title, "Current Match");
+    assert.equal(epg.now.start, "23:00");
+    assert.equal(epg.next.title, "Post-Match Studio");
+});
+
+test("recent channels and parental PIN are profile-scoped", () => {
+    const storage = createMemoryStorage();
+    const p1 = saveProfile({ type: "m3u", name: "P1", m3uUrl: "http://a/1.m3u" }, storage);
+
+    recordRecentChannel("ch-1", storage, p1.id);
+    recordRecentChannel("ch-2", storage, p1.id);
+    recordRecentChannel("ch-1", storage, p1.id);
+    assert.deepEqual(getRecentChannelIds(storage, p1.id), ["ch-1", "ch-2"]);
+
+    setParentalPin("1234", storage, p1.id);
+    toggleCategoryLock("cat-adult", storage, p1.id);
+    assert.equal(isCategoryLocked("cat-adult", storage, p1.id), true);
+    assert.equal(verifyParentalPin("0000", storage, p1.id), false);
+    assert.equal(verifyParentalPin("1234", storage, p1.id), true);
+});
+
+test("parseM3U extracts url-tvg and parseXmltv resolves Now/Next", () => {
+    const m3u = `#EXTM3U url-tvg="http://tv.test/epg.xml"\n#EXTINF:-1 tvg-id="ch1",News 1\nhttp://tv.test/1.ts`;
+    const parsed = parseM3U(m3u);
+    assert.equal(parsed.epgUrl, "http://tv.test/epg.xml");
+
+    const nowSec = Math.floor(Date.UTC(2026, 11, 26, 12, 30, 0) / 1000);
+    const xml = `
+        <tv>
+            <programme start="20261226120000 +0000" stop="20261226130000 +0000" channel="ch1">
+                <title>Midday &amp; News</title>
+            </programme>
+            <programme start="20261226130000 +0000" stop="20261226140000 +0000" channel="ch1">
+                <title>Weather</title>
+            </programme>
+        </tv>
+    `;
+    const map = parseXmltv(xml, nowSec);
+    const epg = getXmltvNowNext(map, "ch1", nowSec);
+    assert.equal(epg.now.title, "Midday & News");
+    assert.equal(epg.next.title, "Weather");
+});
+
+test("decryptPairingEnvelope decrypts AES-GCM payload", async () => {
+    const keyBytes = new Uint8Array(32).fill(7);
+    const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt"]);
+    const iv = new Uint8Array(12).fill(3);
+    const plain = JSON.stringify({ type: "m3u", m3uUrl: "http://tv.test/list.m3u" });
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(plain)));
+
+    const env = JSON.stringify({
+        v: 1,
+        iv: Buffer.from(iv).toString("base64"),
+        ct: Buffer.from(ct).toString("base64")
+    });
+    const out = await decryptPairingEnvelope(env, keyBytes);
+    assert.equal(out, plain);
+});
+
+test("decryptPairingEnvelope fails closed when requireEncrypted is true", async () => {
+    const keyBytes = new Uint8Array(32).fill(7);
+    assert.equal(await decryptPairingEnvelope("http://plain.test/list.m3u", keyBytes, true), "");
+    assert.equal(await decryptPairingEnvelope('{"type":"m3u"}', keyBytes, true), "");
+});
+
+test("AvPlayAdapter.openAndPlay preserves callbacks set beforehand", async () => {
+    globalThis.window = { innerWidth: 1920, innerHeight: 1080 };
+    globalThis.document = { getElementById: () => null };
+    const { AvPlayAdapter } = await import("../js/player/avplay-adapter.js");
+
+    const adapter = new AvPlayAdapter();
+    let errorCalled = false;
+    adapter.setCallbacks({ onError: () => { errorCalled = true; } });
+    adapter.openAndPlay("http://tv.test/live.ts", 0);
+
+    assert.equal(typeof adapter.callbacks.onError, "function");
+    adapter.callbacks.onError("test");
+    assert.equal(errorCalled, true);
+});

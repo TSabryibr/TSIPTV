@@ -1,0 +1,230 @@
+import { renderQrSvg } from "./qr.js";
+
+const PAIRING_TTL_MS = 5 * 60 * 1000;
+const PAIRING_WEB_URL_KEY = "tsiptv.pairingWebUrl";
+
+function bytesToBase64Url(bytes) {
+    const bin = String.fromCharCode(...bytes);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64ToBytes(b64) {
+    const bin = atob(b64);
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+export async function decryptPairingEnvelope(rawText, keyBytes, requireEncrypted = false) {
+    const text = String(rawText || "").trim();
+    if (!text.startsWith("{")) {
+        return requireEncrypted ? "" : text;
+    }
+    try {
+        const env = JSON.parse(text);
+        if (env && env.v === 1 && env.iv && env.ct && keyBytes && typeof crypto !== "undefined" && crypto.subtle) {
+            const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
+            const iv = base64ToBytes(env.iv);
+            const ct = base64ToBytes(env.ct);
+            const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+            return new TextDecoder().decode(plain);
+        }
+        return requireEncrypted ? "" : text;
+    } catch {
+        return requireEncrypted ? "" : text;
+    }
+}
+
+/**
+ * Generate a cryptographically random high-entropy pairing code/topic.
+ */
+export function generateHighEntropyTopic(byteLength = 16) {
+    const bytes = new Uint8Array(byteLength);
+    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+        crypto.getRandomValues(bytes);
+    } else {
+        for (let i = 0; i < byteLength; i++) {
+            bytes[i] = Math.floor(Math.random() * 256);
+        }
+    }
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    return {
+        code: hex.slice(0, 8).toUpperCase(),
+        topic: `tsiptv-${hex}`
+    };
+}
+
+/**
+ * Parse a single complete payload pushed from a phone.
+ */
+export function parsePairingPayload(rawText) {
+    const text = String(rawText || "").trim();
+    if (!text) return null;
+
+    if (/^https?:\/\//i.test(text) && !/\s/.test(text)) {
+        return { type: "m3u", m3uUrl: text };
+    }
+
+    const parts = text.split(/[\r\n\s]+/).filter(Boolean);
+    if (parts.length === 3 && /^https?:\/\//i.test(parts[0])) {
+        return {
+            type: "xtream",
+            serverUrl: parts[0],
+            username: parts[1],
+            password: parts[2]
+        };
+    }
+
+    try {
+        const obj = JSON.parse(text);
+        if (obj.type === "xtream" && obj.serverUrl && obj.username && obj.password) {
+            return {
+                type: "xtream",
+                serverUrl: obj.serverUrl,
+                username: obj.username,
+                password: obj.password
+            };
+        }
+        if (obj.m3uUrl) {
+            return { type: "m3u", m3uUrl: obj.m3uUrl };
+        }
+    } catch {
+        return null;
+    }
+    return null;
+}
+
+/**
+ * Accumulates either a single complete message OR 3 separate messages:
+ * 1) Server URL -> 2) Username -> 3) Password
+ */
+export class PairingAccumulator {
+    constructor() {
+        this.serverUrl = "";
+        this.username = "";
+    }
+
+    reset() {
+        this.serverUrl = "";
+        this.username = "";
+    }
+
+    push(rawText) {
+        const text = String(rawText || "").trim();
+        if (!text) return { status: "ignored" };
+
+        if (text.startsWith("{") || text.split(/[\r\n\s]+/).filter(Boolean).length === 3) {
+            const full = parsePairingPayload(text);
+            if (full) {
+                this.reset();
+                return { status: "complete", payload: full };
+            }
+        }
+
+        if (/^https?:\/\/.+\.(m3u8?|txt)(\?|$)/i.test(text) || /get\.php\?/i.test(text)) {
+            this.reset();
+            return { status: "complete", payload: { type: "m3u", m3uUrl: text } };
+        }
+
+        if (!this.serverUrl) {
+            this.serverUrl = /^https?:\/\//i.test(text) ? text : `http://${text}`;
+            return { status: "need_username", serverUrl: this.serverUrl };
+        }
+
+        if (!this.username) {
+            this.username = text;
+            return { status: "need_password", serverUrl: this.serverUrl, username: this.username };
+        }
+
+        const payload = {
+            type: "xtream",
+            serverUrl: this.serverUrl,
+            username: this.username,
+            password: text
+        };
+        this.reset();
+        return { status: "complete", payload };
+    }
+}
+
+/**
+ * Manages a high-entropy, expiring pairing topic + QR code.
+ * Pauses polling when the document is hidden (e.g. prelaunch or backgrounded).
+ */
+export class QrPairingSession {
+    constructor(onPayload, onProgress = null, ttlMs = PAIRING_TTL_MS) {
+        const { code, topic } = generateHighEntropyTopic(8);
+        this.code = code;
+        this.topic = topic;
+        this.keyBytes = new Uint8Array(32);
+        if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+            crypto.getRandomValues(this.keyBytes);
+        }
+        const customBase =
+            typeof localStorage !== "undefined" ? localStorage.getItem(PAIRING_WEB_URL_KEY) : "";
+        this.requireEncrypted = Boolean(customBase);
+        this.url = customBase
+            ? `${customBase.replace(/\/+$/, "")}?topic=${encodeURIComponent(this.topic)}#key=${bytesToBase64Url(this.keyBytes)}`
+            : `https://ntfy.sh/${this.topic}`;
+        this.onPayload = onPayload;
+        this.onProgress = onProgress;
+        this.ttlMs = ttlMs;
+        this.expiresAt = Date.now() + ttlMs;
+        this.timer = null;
+        this.seenIds = new Set();
+        this.accumulator = new PairingAccumulator();
+    }
+
+    isExpired(now = Date.now()) {
+        return now >= this.expiresAt;
+    }
+
+    getQrSvg(size = 240) {
+        return renderQrSvg(this.url, size);
+    }
+
+    start() {
+        this.stop();
+        const poll = async () => {
+            if (typeof document !== "undefined" && document.hidden) {
+                return;
+            }
+            if (this.isExpired()) {
+                this.stop();
+                this.onProgress && this.onProgress("Pairing code expired. Reopen Setup to generate a new code.", null);
+                return;
+            }
+            try {
+                const res = await fetch(`https://ntfy.sh/${this.topic}/json?poll=1&since=60s`);
+                if (!res.ok) return;
+                const text = await res.text();
+                const lines = text.split(/\r?\n/).filter(Boolean);
+                for (const line of lines) {
+                    const evt = JSON.parse(line);
+                    if (evt.event !== "message" || this.seenIds.has(evt.id)) continue;
+                    this.seenIds.add(evt.id);
+                    const decrypted = await decryptPairingEnvelope(evt.message, this.keyBytes, this.requireEncrypted);
+                    if (!decrypted) continue;
+                    const step = this.accumulator.push(decrypted);
+                    if (step.status === "need_username") {
+                        this.onProgress && this.onProgress(`Server received (${step.serverUrl}). Now send Username...`, step);
+                    } else if (step.status === "need_password") {
+                        this.onProgress && this.onProgress(`Username received (${step.username}). Now send Password...`, step);
+                    } else if (step.status === "complete") {
+                        this.stop();
+                        this.onPayload && this.onPayload(step.payload);
+                        return;
+                    }
+                }
+            } catch {
+                // Ignore transient network errors while polling
+            }
+        };
+        this.timer = setInterval(poll, 2500);
+    }
+
+    stop() {
+        if (this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
+        }
+    }
+}

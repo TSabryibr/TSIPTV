@@ -1,0 +1,108 @@
+.player-screen {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 1920px;
+    height: 1080px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    pointer-events: none;
+}
+
+.player-osd-top,
+.player-osd-bottom {
+    pointer-events: auto;
+    transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.player-screen.osd-hidden .player-osd-top {
+    opacity: 0;
+    transform: translateY(-24px);
+    pointer-events: none;
+    visibility: hidden;
+}
+
+.player-screen.osd-hidden .player-osd-bottom {
+    opacity: 0;
+    transform: translateY(24px);
+    pointer-events: none;
+    visibility: hidden;
+}
+
+.player-osd-top {
+    padding: 40px 64px 64px;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0) 100%);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.player-title {
+    font-size: 36px;
+    font-weight: 700;
+}
+
+.player-badge {
+    display: inline-block;
+    margin-left: 14px;
+    padding: 4px 12px;
+    border-radius: 6px;
+    background: var(--danger);
+    color: #fff;
+    font-size: 18px;
+    font-weight: 800;
+    vertical-align: middle;
+}
+
+.player-osd-bottom {
+    padding: 64px 64px 44px;
+    background: linear-gradient(0deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0) 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.seek-row {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    font-size: 22px;
+    font-variant-numeric: tabular-nums;
+}
+
+.seek-track {
+    flex: 1;
+    height: 10px;
+    background: rgba(255, 255, 255, 0.22);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.seek-fill {
+    height: 100%;
+    background: var(--accent);
+    width: 0%;
+}
+
+.player-controls {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+}
+
+.player-status-overlay {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: var(--bg-glass);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 28px 42px;
+    text-align: center;
+    pointer-events: auto;
+    z-index: 20;
+}

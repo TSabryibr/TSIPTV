@@ -1,0 +1,191 @@
+import { getResumeList, isCategoryLocked } from "../api/playlist-store.js";
+import { loadXtreamSeriesInfo } from "../api/xtream.js";
+import { t } from "../i18n.js";
+import { escapeHtml } from "../utils/html.js";
+import { renderBrandLogo } from "../utils/logo.js";
+import { requireCurrentPin } from "./pin-modal.js";
+
+function formatTime(ms) {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export function renderHomeView(container, ctx) {
+    const { channels, movies, series } = ctx.store.data;
+    const resumeItems = getResumeList()
+        .filter((item) => {
+            if (item.categoryId && isCategoryLocked(item.categoryId)) return false;
+            if (item.type === "vod") {
+                const vod = ctx.store.resolveVodById(item.id);
+                return !vod || !isCategoryLocked(vod.categoryId);
+            }
+            if (item.type === "episode" && item.seriesId) {
+                const s = series.find((x) => x.seriesId === item.seriesId);
+                return !s || !isCategoryLocked(s.categoryId);
+            }
+            return true;
+        })
+        .slice(0, 5);
+
+    const cfg = ctx.store.config;
+    const profileLabel =
+        (cfg && cfg.name) || (cfg && cfg.type ? cfg.type.toUpperCase() : "IPTV");
+
+    container.innerHTML = `
+        <div class="top-bar">
+            <div class="brand">
+                ${renderBrandLogo(38)}
+                <span>${escapeHtml(t("appName"))}</span>
+                <span class="brand-badge">${escapeHtml(profileLabel)}</span>
+            </div>
+            <div class="top-actions">
+                <button id="btn-search" class="btn btn-secondary btn-sm" data-focusable>🔍 ${escapeHtml(t("globalSearch"))}</button>
+                <button id="btn-lang" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("languageBtn"))}</button>
+                <button id="btn-reload" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("reloadPlaylist"))}</button>
+                <button id="btn-settings" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("playlistSettings"))}</button>
+            </div>
+        </div>
+        <div class="home-content">
+            <div class="hub-grid">
+                <button class="hub-card" id="card-live" data-focusable data-autofocus="true">
+                    <div class="hub-card-icon">📺</div>
+                    <div>
+                        <div class="hub-card-title">${escapeHtml(t("liveTv"))}</div>
+                        <div class="hub-card-meta">${escapeHtml(t("channelsCount", { n: channels.length.toLocaleString() }))}</div>
+                    </div>
+                </button>
+                <button class="hub-card" id="card-vod" data-focusable>
+                    <div class="hub-card-icon">🎬</div>
+                    <div>
+                        <div class="hub-card-title">${escapeHtml(t("movies"))}</div>
+                        <div class="hub-card-meta">${escapeHtml(t("titlesCount", { n: movies.length.toLocaleString() }))}</div>
+                    </div>
+                </button>
+                <button class="hub-card" id="card-series" data-focusable>
+                    <div class="hub-card-icon">🎞️</div>
+                    <div>
+                        <div class="hub-card-title">${escapeHtml(t("series"))}</div>
+                        <div class="hub-card-meta">${escapeHtml(t("showsCount", { n: series.length.toLocaleString() }))}</div>
+                    </div>
+                </button>
+                <button class="hub-card" id="card-setup" data-focusable>
+                    <div class="hub-card-icon">⚙️</div>
+                    <div>
+                        <div class="hub-card-title">${escapeHtml(t("setupQr"))}</div>
+                        <div class="hub-card-meta">${escapeHtml(t("managePlaylists"))}</div>
+                    </div>
+                </button>
+            </div>
+
+            ${
+                resumeItems.length > 0
+                    ? `
+                <div>
+                    <h2 class="section-title">${escapeHtml(t("continueWatching"))}</h2>
+                    <div class="resume-row">
+                        ${resumeItems
+                            .map((item, idx) => {
+                                const pct =
+                                    item.durationMs > 0
+                                        ? Math.min(100, Math.round((item.positionMs / item.durationMs) * 100))
+                                        : 0;
+                                return `
+                                <button class="poster-card" data-resume-idx="${idx}" data-focusable>
+                                    <img class="poster-img" src="${escapeHtml(item.poster || "")}" alt="" onerror="this.style.visibility='hidden'" />
+                                    <div class="progress-bar-track"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
+                                    <div class="poster-title">${escapeHtml(item.title)} (${formatTime(item.positionMs)})</div>
+                                </button>
+                            `;
+                            })
+                            .join("")}
+                    </div>
+                </div>
+            `
+                    : ""
+            }
+        </div>
+    `;
+
+    container.querySelector("#btn-search").addEventListener("click", () => ctx.navigate("search"));
+    container.querySelector("#btn-lang").addEventListener("click", () => {
+        ctx.toggleLanguage();
+        renderHomeView(container, ctx);
+    });
+    container.querySelector("#card-live").addEventListener("click", () => ctx.navigate("live"));
+    container.querySelector("#card-vod").addEventListener("click", () => ctx.navigate("vod"));
+    container.querySelector("#card-series").addEventListener("click", () => ctx.navigate("series"));
+    container.querySelector("#card-setup").addEventListener("click", () => ctx.navigate("welcome"));
+    container.querySelector("#btn-settings").addEventListener("click", () => {
+        requireCurrentPin(ctx, () => ctx.navigate("setup"));
+    });
+
+    container.querySelector("#btn-reload").addEventListener("click", async () => {
+        ctx.showToast("Refreshing...");
+        try {
+            await ctx.connectPlaylist(ctx.store.config);
+            renderHomeView(container, ctx);
+        } catch (err) {
+            ctx.showToast(err.message || "Refresh failed");
+        }
+    });
+
+    container.querySelectorAll("[data-resume-idx]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+            const item = resumeItems[Number(btn.dataset.resumeIdx)];
+            if (!item) return;
+
+            if (item.type === "episode" && item.seriesId && ctx.store.config && ctx.store.config.type === "xtream") {
+                try {
+                    const detail = await loadXtreamSeriesInfo(ctx.store.config, item.seriesId);
+                    const seasonKeys = Object.keys(detail.seasons).sort((a, b) => Number(a) - Number(b));
+                    const seriesName = item.title.split(" • ")[0] || "";
+                    const episodeList = seasonKeys.flatMap((sk) =>
+                        (detail.seasons[sk] || []).map((ep) => ({
+                            id: ep.id,
+                            type: "episode",
+                            title: `${seriesName} • S${sk}E${ep.episodeNum}`,
+                            poster: item.poster,
+                            seriesId: item.seriesId,
+                            season: sk,
+                            episodeNum: ep.episodeNum,
+                            streamUrl: ep.streamUrl
+                        }))
+                    );
+                    const idx = episodeList.findIndex((e) => e.id === item.id);
+                    if (idx >= 0) {
+                        ctx.playMedia({
+                            ...episodeList[idx],
+                            startPositionMs: item.positionMs || 0,
+                            episodeList,
+                            episodeIndex: idx
+                        });
+                        return;
+                    }
+                } catch {
+                    ctx.showToast("Could not resolve episode stream");
+                    return;
+                }
+            }
+
+            const vod = ctx.store.resolveVodById(item.id);
+            if (!vod) {
+                ctx.showToast("Item no longer in active playlist");
+                return;
+            }
+            ctx.playMedia({
+                id: vod.id,
+                type: "vod",
+                title: vod.name,
+                poster: vod.poster,
+                streamUrl: vod.streamUrl,
+                startPositionMs: item.positionMs || 0
+            });
+        });
+    });
+
+    ctx.focus.focusFirst(container);
+}

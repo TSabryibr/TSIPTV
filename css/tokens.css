@@ -1,0 +1,27 @@
+:root {
+    --bg-primary: #0b0d12;
+    --bg-surface: #141821;
+    --bg-elevated: #1c2230;
+    --bg-card: #181d27;
+    --bg-glass: rgba(11, 13, 18, 0.82);
+
+    --text-primary: #f3f5f9;
+    --text-secondary: #a4aec0;
+    --text-muted: #6c7689;
+
+    --accent: #e5a00d;
+    --accent-soft: rgba(229, 160, 13, 0.16);
+    --accent-blue: #3b82f6;
+    --danger: #ef4444;
+    --success: #22c55e;
+
+    --border-subtle: rgba(255, 255, 255, 0.08);
+    --focus-ring: 0 0 0 4px var(--accent), 0 12px 32px rgba(0, 0, 0, 0.65);
+
+    --radius-sm: 8px;
+    --radius-md: 14px;
+    --radius-lg: 20px;
+
+    --font-sans: "SamsungOne", "Segoe UI", Roboto, Arial, sans-serif;
+    --transition-fast: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}

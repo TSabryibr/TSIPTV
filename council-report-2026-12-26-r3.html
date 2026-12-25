@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LLM Council Report (Round 3) — TSIPTV</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #475569;
+    --border: #e2e8f0;
+    --accent: #1d4ed8;
+    --warn: #b45309;
+    --danger: #b91c1c;
+    --ok: #15803d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 20px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.6;
+  }
+  .container { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px 28px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  h1 { margin: 0 0 8px; font-size: 26px; }
+  h2 { margin: 20px 0 10px; font-size: 19px; color: var(--accent); border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  h2:first-child { margin-top: 0; }
+  p { margin: 8px 0; }
+  ul, ol { margin: 8px 0 12px 22px; }
+  li { margin-bottom: 6px; }
+  code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
+  .meta { color: var(--muted); font-size: 14px; }
+  .callout {
+    background: #fef2f2;
+    border-left: 4px solid var(--danger);
+    padding: 14px 18px;
+    border-radius: 6px;
+    margin-top: 12px;
+  }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; }
+  th { background: #f1f5f9; font-weight: 600; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .b-no { background: #fee2e2; color: var(--danger); }
+  .b-yes { background: #dcfce7; color: var(--ok); }
+  .b-warn { background: #fef3c7; color: var(--warn); }
+  details { border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin-bottom: 10px; background: #fff; }
+  summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+  details[open] summary { margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .footer { text-align: center; color: var(--muted); font-size: 13px; padding: 8px 0 24px; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="card">
+    <div class="meta">LLM COUNCIL BRIEFING (ROUND 3) &bull; 2026-12-26</div>
+    <h1>TSIPTV — Round 3 Evaluation (Post-Welcome &amp; Logo)</h1>
+    <p class="meta"><strong>Question:</strong> Is TSIPTV now genuinely solid for daily household use, what subtle flaws or regressions still remain, and what is the gap to Samsung Seller Office?</p>
+  </div>
+
+  <div class="card">
+    <h2>Chairman's Verdict — Where the Council Agrees</h2>
+    <ul>
+      <li><strong>NO-GO for daily household use and Samsung Seller Office</strong> (4/5 advisors, 5/5 peer reviewers).</li>
+      <li><strong>Showstopper playback regression in <code>AvPlayAdapter</code>:</strong> <code>AvPlayAdapter.close()</code> resets <code>this.callbacks = {}</code>, and <code>openAndPlay()</code> calls <code>close()</code> <em>after</em> <code>player.js</code>, <code>startMiniPreview()</code>, and <code>restore()</code> call <code>setCallbacks()</code>—wiping every callback before playback starts.</li>
+      <li><strong>Plaintext credential exposure over <code>ntfy.sh</code>:</strong> Removing <code>tsiptv.pairingWebUrl</code> from the UI leaves <code>requireEncrypted = false</code> against public <code>ntfy.sh</code> (with 64-bit topic entropy).</li>
+      <li><strong>Welcome screen friction &amp; unconfirmed Delete:</strong> Forces <code>welcome.js</code> on every launch even with 1 profile, and places an unconfirmed, PIN-less Delete button right beside Open.</li>
+      <li><strong>False test confidence:</strong> 16 Node tests skip <code>AvPlayAdapter</code>, <code>FocusManager</code>, views, and Tizen 6.0 runtime behavior.</li>
+      <li><strong>Seller Office blockers:</strong> <code>encryption="disable"</code>, dev/council artifacts in <code>TSIPTV.wgt</code>, silent 12 MB XMLTV cap, and missing privacy policy/BYO-content disclaimer.</li>
+    </ul>
+
+    <h2>Where the Council Clashes</h2>
+    <ul>
+      <li><strong>Current reality vs. platform horizon:</strong> <em>Expansionist</em> pitches hosted <code>pairing-web</code> + FTA demo playlist; all 5 reviewers flagged this as the biggest blind spot while playback callbacks are wiped.</li>
+      <li><strong>How to treat <code>&lt;access origin="*"&gt;</code>:</strong> <em>First Principles</em> flags least-privilege; <em>Expansionist</em> argues BYO-server IPTV apps require wildcard origin with explicit store justification.</li>
+      <li><strong>Quick unblock vs. household overhaul:</strong> <em>Executor</em> targets a 5-step unblock; <em>First Principles</em> &amp; <em>Outsider</em> demand fixing boot friction, rename ID-forking, PIN-less delete, and XMLTV cap UX.</li>
+    </ul>
+
+    <h2>Blind Spots Caught by Peer Review</h2>
+    <ul>
+      <li><strong>Leaked <code>saveInterval</code> in <code>player.js</code>:</strong> <code>exitPlayer()</code> never clears the 5s timer, and <code>navigateBackFromPlayer()</code> nulls <code>playerController</code> before <code>cleanup()</code> runs.</li>
+      <li><strong>Tizen 6.0 / 6.5 CSS breakage:</strong> <code>inset: 0</code> (Chrome 87+) and <code>aspect-ratio</code> (Chrome 88+) break layout on Tizen 6.0 (Chrome 76) and 6.5 (Chrome 85).</li>
+      <li><strong><code>welcome.js</code> background refresh race &amp; silent failures:</strong> Unguarded <code>loadFromConfig()</code> can overwrite a newly opened profile.</li>
+      <li><strong>Partial outages wipe IndexedDB:</strong> <code>Promise.allSettled</code> in <code>xtream.js</code> can overwrite cached catalogs with empty ones.</li>
+      <li><strong>Fail-open sender in <code>pairing-web/index.html</code>:</strong> Sends plaintext if <code>#key</code> or <code>crypto.subtle</code> is missing.</li>
+      <li><strong>Additional PIN &amp; Exit-compliance gaps:</strong> <code>home.js</code> opens <code>setup.js</code> without PIN and leaks locked <code>"episode"</code> items; <code>app.js</code> exits on <code>10009</code> without confirmation dialog; <code>0–9</code> keys unregistered; <code>TSIPTV.wgt</code> zips root dev folders.</li>
+    </ul>
+
+    <h2>The Recommendation — Three Strict Gates</h2>
+    <ol>
+      <li><strong>Gate 1 (Playback &amp; Data Integrity):</strong> Stop wiping <code>this.callbacks</code> in <code>AvPlayAdapter.close()</code>; clear <code>saveInterval</code> &amp; fix <code>navigateBackFromPlayer()</code> teardown; guard <code>xtream.js</code> partial outages &amp; <code>welcome.js</code> background refresh; preserve <code>saved.id</code> on rename.</li>
+      <li><strong>Gate 2 (Security &amp; Family Safety):</strong> Host <code>pairing-web/index.html</code> &amp; enforce fail-closed AES-GCM; require PIN + confirmation before Delete &amp; Setup; filter locked <code>"episode"</code> items in <code>resumeItems</code>.</li>
+      <li><strong>Gate 3 (Tizen 6.0 &amp; Seller Office):</strong> Replace <code>inset: 0</code> &amp; <code>aspect-ratio</code>; add Back exit confirmation dialog; skip <code>welcome.js</code> when 1 profile exists; clean <code>config.xml</code> &amp; <code>TSIPTV.wgt</code> excludes; add <code>AvPlayAdapter</code>/<code>FocusManager</code> tests.</li>
+    </ol>
+
+    <div class="callout">
+      <strong>The One Thing to Do First:</strong> Fix <code>AvPlayAdapter.close()</code> / <code>openAndPlay()</code> so <code>close()</code> stops resetting <code>this.callbacks = {}</code> after <code>setCallbacks()</code> is called, and add a regression test proving callbacks survive <code>openAndPlay()</code>.
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Advisor Alignment Matrix (Round 3)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Advisor</th>
+          <th>Household / Store</th>
+          <th>Key Findings</th>
+          <th>Peer Review Standing</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>The Executor</strong> (A)</td>
+          <td><span class="badge b-no">No / No</span></td>
+          <td><code>AvPlayAdapter.close()</code> wipes <code>this.callbacks</code> breaking all playback, plaintext <code>ntfy.sh</code></td>
+          <td><span class="badge b-yes">Voted Strongest (3/5)</span></td>
+        </tr>
+        <tr>
+          <td><strong>The Contrarian</strong> (D)</td>
+          <td><span class="badge b-no">No / No</span></td>
+          <td><code>close()</code> callback wipe, <code>home.js</code> locked <code>"episode"</code> leak, plaintext <code>ntfy.sh</code></td>
+          <td><span class="badge b-yes">Voted Strongest (2/5)</span></td>
+        </tr>
+        <tr>
+          <td><strong>First Principles</strong> (B)</td>
+          <td><span class="badge b-no">No / No</span></td>
+          <td>Forced Welcome friction, PIN-less Delete, <code>setup.js</code> rename ID fork, 64-bit <code>ntfy.sh</code></td>
+          <td>Strong structural audit</td>
+        </tr>
+        <tr>
+          <td><strong>The Outsider</strong> (E)</td>
+          <td><span class="badge b-no">No / No</span></td>
+          <td><code>ntfy.sh</code> UX shock, Delete next to Open, silent 12 MB XMLTV cap</td>
+          <td>Strong UX critique</td>
+        </tr>
+        <tr>
+          <td><strong>The Expansionist</strong> (C)</td>
+          <td><span class="badge b-yes">Platform</span></td>
+          <td>Multi-user profiles, hosted <code>pairing-web</code>, MENA RTL, FTA demo playlist</td>
+          <td><span class="badge b-no">Biggest Blind Spot (5/5)</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="footer">Generated by LLM Council (Round 3) &bull; TSIPTV &bull; 2026-12-26</div>
+</div>
+</body>
+</html>

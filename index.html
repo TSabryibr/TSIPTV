@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080, initial-scale=1.0" />
+    <title>TSIPTV</title>
+    <link rel="stylesheet" type="text/css" href="css/tokens.css" />
+    <link rel="stylesheet" type="text/css" href="css/layout.css" />
+    <link rel="stylesheet" type="text/css" href="css/player.css" />
+    <script type="text/javascript" src="$WEBAPIS/webapis/webapis.js"></script>
+    <script type="module" src="./js/app.js"></script>
+</head>
+<body>
+    <div id="avplay-layer">
+        <object id="av-player" type="application/avplayer" style="width:1920px;height:1080px;"></object>
+        <video id="html5-player" playsinline style="display:none;width:1920px;height:1080px;background:#000;"></video>
+    </div>
+    <div id="app" class="app-shell"></div>
+    <div id="toast" class="toast" aria-live="polite"></div>
+</body>
+</html>
