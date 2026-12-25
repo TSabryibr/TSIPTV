@@ -2,6 +2,7 @@ import { renderQrSvg } from "./qr.js";
 
 const PAIRING_TTL_MS = 5 * 60 * 1000;
 const PAIRING_WEB_URL_KEY = "tsiptv.pairingWebUrl";
+const DEFAULT_PAIRING_WEB_URL = "https://tsabryibr.github.io/TSIPTV/pairing-web/";
 
 function bytesToBase64Url(bytes) {
     const bin = String.fromCharCode(...bytes);
@@ -159,11 +160,10 @@ export class QrPairingSession {
             crypto.getRandomValues(this.keyBytes);
         }
         const customBase =
-            typeof localStorage !== "undefined" ? localStorage.getItem(PAIRING_WEB_URL_KEY) : "";
-        this.requireEncrypted = Boolean(customBase);
-        this.url = customBase
-            ? `${customBase.replace(/\/+$/, "")}?topic=${encodeURIComponent(this.topic)}#key=${bytesToBase64Url(this.keyBytes)}`
-            : `https://ntfy.sh/${this.topic}`;
+            (typeof localStorage !== "undefined" && localStorage.getItem(PAIRING_WEB_URL_KEY)) ||
+            DEFAULT_PAIRING_WEB_URL;
+        this.requireEncrypted = true;
+        this.url = `${customBase.replace(/\/+$/, "")}/?topic=${encodeURIComponent(this.topic)}#key=${bytesToBase64Url(this.keyBytes)}`;
         this.onPayload = onPayload;
         this.onProgress = onProgress;
         this.ttlMs = ttlMs;

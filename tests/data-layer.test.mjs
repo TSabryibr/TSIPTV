@@ -256,10 +256,12 @@ test("resume does not persist streamUrl and deleteProfile purges scoped state", 
     assert.equal(getResumeList(storage, p1.id).length, 0);
 });
 
-test("QrPairingSession uses high-entropy topic and supports expiry", () => {
+test("QrPairingSession uses high-entropy topic, HTTPS web form, and expiry", () => {
     const t1 = generateHighEntropyTopic(8);
     assert.equal(t1.topic.length, 7 + 16);
     const session = new QrPairingSession(() => {}, null, 1000);
+    assert.equal(session.requireEncrypted, true);
+    assert.match(session.url, /^https:\/\/tsabryibr\.github\.io\/TSIPTV\/pairing-web\/\?topic=tsiptv-.*#key=/);
     assert.equal(session.isExpired(Date.now() + 2000), true);
 });
 
