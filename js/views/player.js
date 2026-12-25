@@ -23,7 +23,7 @@ export function renderPlayerView(container, ctx, media) {
     let durationMs = 0;
     let audioIdx = 0;
     let subtitleIdx = 0;
-    let triedFallback = false;
+    let fallbackStep = 0;
 
     let saveInterval = null;
 
@@ -86,7 +86,7 @@ export function renderPlayerView(container, ctx, media) {
         };
         currentTimeMs = 0;
         durationMs = 0;
-        triedFallback = false;
+        fallbackStep = 0;
         ctx.showToast(t("upNext", { title: nextEp.title }));
         startPlayback();
         return true;
@@ -106,9 +106,10 @@ export function renderPlayerView(container, ctx, media) {
             poster: nextCh.logo,
             streamUrl: nextCh.streamUrl,
             fallbackUrl: nextCh.fallbackUrl,
+            fallbackUrl2: nextCh.fallbackUrl2,
             channelIndex: nextIdx
         };
-        triedFallback = false;
+        fallbackStep = 0;
         startPlayback();
     };
 
@@ -145,9 +146,14 @@ export function renderPlayerView(container, ctx, media) {
                 }
             },
             onError: (msg) => {
-                if (!triedFallback && currentMedia.fallbackUrl) {
-                    triedFallback = true;
+                if (fallbackStep === 0 && currentMedia.fallbackUrl) {
+                    fallbackStep = 1;
                     ctx.player.openAndPlay(currentMedia.fallbackUrl, 0);
+                    return;
+                }
+                if (fallbackStep <= 1 && currentMedia.fallbackUrl2) {
+                    fallbackStep = 2;
+                    ctx.player.openAndPlay(currentMedia.fallbackUrl2, 0);
                     return;
                 }
                 isBuffering = false;
@@ -333,10 +339,11 @@ export function renderPlayerView(container, ctx, media) {
                     poster: rc.logo,
                     streamUrl: rc.streamUrl,
                     fallbackUrl: rc.fallbackUrl,
+                    fallbackUrl2: rc.fallbackUrl2,
                     channelList: list,
                     channelIndex: idx
                 };
-                triedFallback = false;
+                fallbackStep = 0;
                 startPlayback();
             });
         });

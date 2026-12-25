@@ -162,12 +162,13 @@ export function renderLiveView(container, ctx) {
             <div id="live-epg-box" class="epg-box"></div>
             <div style="display:flex;gap:16px;">
                 <button id="btn-watch-live" class="btn btn-primary" data-focusable>${escapeHtml(t("watchFullscreen"))}</button>
+                <button id="btn-preview-live" class="btn btn-secondary" data-focusable>${escapeHtml(t("previewLive"))}</button>
                 <button id="btn-fav-live" class="btn btn-secondary" data-focusable>${escapeHtml(fav ? t("removeFavorite") : t("addFavorite"))}</button>
             </div>
         `;
-        startMiniPreview(activeChannel);
         const filtered = getFilteredChannels();
         detail.querySelector("#btn-watch-live").addEventListener("click", () => {
+            startMiniPreview(null);
             const idx = Math.max(0, filtered.indexOf(activeChannel));
             ctx.playMedia({
                 id: activeChannel.id,
@@ -176,9 +177,13 @@ export function renderLiveView(container, ctx) {
                 poster: activeChannel.logo,
                 streamUrl: activeChannel.streamUrl,
                 fallbackUrl: activeChannel.fallbackUrl,
+                fallbackUrl2: activeChannel.fallbackUrl2,
                 channelList: filtered,
                 channelIndex: idx
             });
+        });
+        detail.querySelector("#btn-preview-live").addEventListener("click", () => {
+            startMiniPreview(activeChannel);
         });
         const favBtn = detail.querySelector("#btn-fav-live");
         favBtn.addEventListener("click", () => {
@@ -208,6 +213,7 @@ export function renderLiveView(container, ctx) {
                 }
             });
             btn.addEventListener("click", () => {
+                startMiniPreview(null);
                 ctx.playMedia({
                     id: ch.id,
                     type: "live",
@@ -215,6 +221,7 @@ export function renderLiveView(container, ctx) {
                     poster: ch.logo,
                     streamUrl: ch.streamUrl,
                     fallbackUrl: ch.fallbackUrl,
+                    fallbackUrl2: ch.fallbackUrl2,
                     channelList: filtered,
                     channelIndex: idx
                 });

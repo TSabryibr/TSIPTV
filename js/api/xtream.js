@@ -51,7 +51,8 @@ async function fetchJson(url, fetchImpl = fetch, timeoutMs = 15000) {
 
 export function buildLiveStreamUrl(config, streamId, ext = "ts") {
     const base = normalizeServerUrl(config.serverUrl);
-    return `${base}/live/${encodeURIComponent(config.username)}/${encodeURIComponent(config.password)}/${streamId}.${ext}`;
+    const suffix = ext ? `.${ext}` : "";
+    return `${base}/live/${encodeURIComponent(config.username)}/${encodeURIComponent(config.password)}/${streamId}${suffix}`;
 }
 
 export function buildVodStreamUrl(config, streamId, ext = "mp4") {
@@ -121,7 +122,8 @@ export async function loadXtreamPlaylist(config, fetchImpl = fetch) {
                   logo: ch.stream_icon || "",
                   categoryId: String(ch.category_id || ""),
                   streamUrl: buildLiveStreamUrl(config, ch.stream_id, "m3u8"),
-                  fallbackUrl: buildLiveStreamUrl(config, ch.stream_id, "ts")
+                  fallbackUrl: buildLiveStreamUrl(config, ch.stream_id, "ts"),
+                  fallbackUrl2: buildLiveStreamUrl(config, ch.stream_id, "")
               }))
             : [],
         movies: Array.isArray(vodStreamsRaw)
