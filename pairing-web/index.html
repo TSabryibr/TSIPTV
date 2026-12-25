@@ -59,6 +59,9 @@
     <button class="tab" id="t-m3u">Playlist Link</button>
   </div>
 
+  <label for="pname">Playlist Name</label>
+  <input id="pname" type="text" placeholder="Living Room IPTV" />
+
   <div id="f-xtream">
     <label for="srv">Server URL</label>
     <input id="srv" type="url" placeholder="http://example.com:8080" />
@@ -117,10 +120,12 @@
 
   document.getElementById("send").onclick = async () => {
     if (!topic) { statusEl.textContent = "Missing TV pairing topic in URL."; return; }
+    const name = document.getElementById("pname").value.trim();
     let payload;
     if (mode === "xtream") {
       payload = {
         type: "xtream",
+        name,
         serverUrl: document.getElementById("srv").value.trim(),
         username: document.getElementById("usr").value.trim(),
         password: document.getElementById("pwd").value.trim()
@@ -130,14 +135,14 @@
         return;
       }
     } else {
-      payload = { type: "m3u", m3uUrl: document.getElementById("m3u").value.trim() };
+      payload = { type: "m3u", name, m3uUrl: document.getElementById("m3u").value.trim() };
       if (!payload.m3uUrl) { statusEl.textContent = "Please enter a playlist URL."; return; }
     }
 
     statusEl.textContent = "Encrypting & sending...";
     try {
       const body = await encryptPayload(payload);
-      const res = await fetch("https://ntfy.sh/" + encodeURIComponent(topic), { method: "POST", body });
+      const res = await fetch("https://ppng.io/" + encodeURIComponent(topic), { method: "POST", body });
       statusEl.textContent = res.ok ? "Sent! Check your TV screen." : "Failed to send (" + res.status + ")";
     } catch (e) {
       statusEl.textContent = "Error: " + e.message;

@@ -101,9 +101,10 @@ test("parsePairingPayload and renderQrSvg handle M3U and Xtream payloads", () =>
     assert.deepEqual(m3u, { type: "m3u", m3uUrl: "http://example.com/list.m3u8" });
 
     const xt = parsePairingPayload(
-        JSON.stringify({ type: "xtream", serverUrl: "http://s:80", username: "u", password: "p" })
+        JSON.stringify({ type: "xtream", name: "My TV", serverUrl: "http://s:80", username: "u", password: "p" })
     );
     assert.equal(xt.type, "xtream");
+    assert.equal(xt.name, "My TV");
     assert.equal(xt.username, "u");
 
     const svg = renderQrSvg("https://ntfy.sh/tsiptv-abc123", 200);

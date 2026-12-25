@@ -79,13 +79,14 @@ export function parsePairingPayload(rawText) {
         if (obj.type === "xtream" && obj.serverUrl && obj.username && obj.password) {
             return {
                 type: "xtream",
+                name: obj.name || "",
                 serverUrl: obj.serverUrl,
                 username: obj.username,
                 password: obj.password
             };
         }
         if (obj.m3uUrl) {
-            return { type: "m3u", m3uUrl: obj.m3uUrl };
+            return { type: "m3u", name: obj.name || "", m3uUrl: obj.m3uUrl };
         }
     } catch {
         return null;
@@ -169,6 +170,8 @@ export class QrPairingSession {
         this.ttlMs = ttlMs;
         this.expiresAt = Date.now() + ttlMs;
         this.timer = null;
+        this.abortController = null;
+        this.running = false;
         this.seenIds = new Set();
         this.accumulator = new PairingAccumulator();
     }
@@ -183,45 +186,54 @@ export class QrPairingSession {
 
     start() {
         this.stop();
-        const poll = async () => {
-            if (typeof document !== "undefined" && document.hidden) {
-                return;
-            }
-            if (this.isExpired()) {
-                this.stop();
-                this.onProgress && this.onProgress("Pairing code expired. Reopen Setup to generate a new code.", null);
-                return;
-            }
-            try {
-                const res = await fetch(`https://ntfy.sh/${this.topic}/json?poll=1&since=60s`);
-                if (!res.ok) return;
-                const text = await res.text();
-                const lines = text.split(/\r?\n/).filter(Boolean);
-                for (const line of lines) {
-                    const evt = JSON.parse(line);
-                    if (evt.event !== "message" || this.seenIds.has(evt.id)) continue;
-                    this.seenIds.add(evt.id);
-                    const decrypted = await decryptPairingEnvelope(evt.message, this.keyBytes, this.requireEncrypted);
+        this.running = true;
+
+        const listen = async () => {
+            while (this.running) {
+                if (typeof document !== "undefined" && document.hidden) {
+                    await new Promise((r) => setTimeout(r, 1000));
+                    continue;
+                }
+                if (this.isExpired()) {
+                    this.stop();
+                    this.onProgress && this.onProgress("Pairing code expired. Reopen Setup to generate a new code.", null);
+                    return;
+                }
+                this.abortController = typeof AbortController !== "undefined" ? new AbortController() : null;
+                try {
+                    const res = await fetch(`https://ppng.io/${encodeURIComponent(this.topic)}`, {
+                        signal: this.abortController ? this.abortController.signal : undefined
+                    });
+                    if (!res.ok) {
+                        await new Promise((r) => setTimeout(r, 2000));
+                        continue;
+                    }
+                    const raw = await res.text();
+                    if (!this.running || !raw) continue;
+                    const decrypted = await decryptPairingEnvelope(raw, this.keyBytes, this.requireEncrypted);
                     if (!decrypted) continue;
                     const step = this.accumulator.push(decrypted);
-                    if (step.status === "need_username") {
-                        this.onProgress && this.onProgress(`Server received (${step.serverUrl}). Now send Username...`, step);
-                    } else if (step.status === "need_password") {
-                        this.onProgress && this.onProgress(`Username received (${step.username}). Now send Password...`, step);
-                    } else if (step.status === "complete") {
+                    if (step.status === "complete") {
                         this.stop();
                         this.onPayload && this.onPayload(step.payload);
                         return;
                     }
+                } catch {
+                    if (!this.running) return;
+                    await new Promise((r) => setTimeout(r, 1500));
                 }
-            } catch {
-                // Ignore transient network errors while polling
             }
         };
-        this.timer = setInterval(poll, 2500);
+
+        listen();
     }
 
     stop() {
+        this.running = false;
+        if (this.abortController) {
+            this.abortController.abort();
+            this.abortController = null;
+        }
         if (this.timer) {
             clearInterval(this.timer);
             this.timer = null;
