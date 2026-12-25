@@ -134,6 +134,10 @@ export function renderPlayerView(container, ctx, media) {
                 updateSeekUi();
             },
             onTimeUpdate: (cur, dur) => {
+                if (isBuffering) {
+                    isBuffering = false;
+                    updateStatusOverlay();
+                }
                 currentTimeMs = cur || 0;
                 durationMs = dur || durationMs;
                 updateSeekUi();

@@ -365,3 +365,16 @@ test("AvPlayAdapter.openAndPlay preserves callbacks set beforehand", async () =>
     adapter.callbacks.onError("test");
     assert.equal(errorCalled, true);
 });
+
+import { resolveStreamUrl } from "../js/player/stream-resolver.js";
+
+test("resolveStreamUrl follows redirect and aborts body download", async () => {
+    let aborted = false;
+    const fakeFetch = async (_url, opts) => {
+        opts.signal.addEventListener("abort", () => { aborted = true; });
+        return { ok: true, url: "http://edge02.tv.test:8080/live/u/p/1.ts" };
+    };
+    const finalUrl = await resolveStreamUrl("http://lb.tv.test:8080/live/u/p/1.ts", fakeFetch);
+    assert.equal(finalUrl, "http://edge02.tv.test:8080/live/u/p/1.ts");
+    assert.equal(aborted, true);
+});

@@ -1,3 +1,5 @@
+import { resolveStreamUrl } from "./stream-resolver.js";
+
 /**
  * Video playback adapter supporting Samsung Tizen AVPlay with HTML5 <video> fallback.
  */
@@ -65,7 +67,10 @@ export class AvPlayAdapter {
                 this.objectEl.style.position = "fixed";
                 this.objectEl.style.display = "block";
             }
-            this._openTizen(url, startPositionMs, token);
+            resolveStreamUrl(url).then((resolvedUrl) => {
+                if (token !== this.playToken) return;
+                this._openTizen(resolvedUrl, startPositionMs, token);
+            });
         } else {
             if (this.videoEl) {
                 const r = this.customRect || { x: 0, y: 0, width: 1920, height: 1080 };
