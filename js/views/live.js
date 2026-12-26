@@ -1,4 +1,12 @@
 import {
+    applyCategoryPreferences,
+    getCatalogPreferences,
+    isItemHidden,
+    toggleHiddenItem,
+    unhideAllItems
+} from "../api/catalog-preferences.js";
+import {
+    getActiveProfileId,
     getParentalConfig,
     isCategoryLocked,
     isFavorite,
@@ -9,19 +17,20 @@ import { loadXtreamShortEpg } from "../api/xtream.js";
 import { getXmltvNowNext, loadXmltvEpg } from "../api/xmltv.js";
 import { t } from "../i18n.js";
 import { escapeHtml } from "../utils/html.js";
+import { openCategoryManagerModal } from "./category-manager-modal.js";
 import { guardCategoryAccess, requireCurrentPin } from "./pin-modal.js";
 
 const WINDOW_CHUNK = 100;
 
 export function renderLiveView(container, ctx) {
-    const categories = [
-        { id: "all", name: t("allChannels") },
-        { id: "favorites", name: `★ ${t("favorites")}` },
-        ...ctx.store.data.categories.live
-    ];
+    const rawCategories = ctx.store.data.categories.live;
     const allChannels = ctx.store.data.channels;
+    const cfg = ctx.store.config;
+    const profileId = (cfg && cfg.id) || getActiveProfileId();
+    const isKids = Boolean(cfg && cfg.isKidsMode);
     let selectedCatId = "all";
     let searchQuery = "";
+    let showHidden = false;
     let visibleLimit = WINDOW_CHUNK;
     let activeChannel = null;
     let searchTimer = null;
@@ -29,13 +38,25 @@ export function renderLiveView(container, ctx) {
     let xmltvMapPromise = null;
     const epgCache = new Map();
 
-    if (ctx.store.config && ctx.store.config.type === "m3u" && ctx.store.data.epgUrl) {
-        xmltvMapPromise = loadXmltvEpg(ctx.store.data.epgUrl);
+    const effectiveEpgUrl = (cfg && cfg.epgUrl) || ctx.store.data.epgUrl || "";
+    if (cfg && cfg.epgEnabled !== false && effectiveEpgUrl) {
+        xmltvMapPromise = loadXmltvEpg(effectiveEpgUrl, fetch, 20000, profileId);
+    }
+
+    function getCategories() {
+        const prefs = getCatalogPreferences(null, profileId);
+        return [
+            { id: "all", name: t("allChannels") },
+            { id: "favorites", name: `★ ${t("favorites")}` },
+            ...applyCategoryPreferences(rawCategories, "live", prefs, false)
+        ];
     }
 
     function getFilteredChannels() {
         const q = searchQuery.trim().toLowerCase();
+        const prefs = getCatalogPreferences(null, profileId);
         return allChannels.filter((ch) => {
+            if (!showHidden && isItemHidden("live", ch.id, ch.categoryId, prefs)) return false;
             if (selectedCatId === "favorites") {
                 if (!isFavorite("live", ch.id) || isCategoryLocked(ch.categoryId)) return false;
             } else if (selectedCatId === "all") {
@@ -52,17 +73,14 @@ export function renderLiveView(container, ctx) {
         const epgBox = container.querySelector("#live-epg-box");
         if (!epgBox || !ch) return;
         const cfg = ctx.store.config;
-        if (cfg && cfg.type === "m3u") {
-            if (!xmltvMapPromise || !ch.tvgId) {
-                epgBox.innerHTML = `<div style="color:var(--text-muted);font-size:18px;">${escapeHtml(t("noEpg"))}</div>`;
+        if (xmltvMapPromise && (!cfg || cfg.type !== "xtream" || !ch.streamId || cfg.epgUrl)) {
+            const mapRes = await xmltvMapPromise;
+            const offsetHrs = cfg && cfg.epgOffsetHours !== undefined ? cfg.epgOffsetHours : null;
+            const epg = getXmltvNowNext(mapRes, { tvgId: ch.tvgId, name: ch.name }, Math.floor(Date.now() / 1000), offsetHrs);
+            if (activeChannel && activeChannel.id === ch.id && (epg.now || epg.next)) {
+                renderEpgBox(epgBox, epg);
                 return;
             }
-            const map = await xmltvMapPromise;
-            const epg = getXmltvNowNext(map, ch.tvgId);
-            if (activeChannel && activeChannel.id === ch.id) {
-                renderEpgBox(epgBox, epg);
-            }
-            return;
         }
         if (!cfg || cfg.type !== "xtream" || !ch.streamId) {
             epgBox.innerHTML = `<div style="color:var(--text-muted);font-size:18px;">${escapeHtml(t("noEpg"))}</div>`;
@@ -105,6 +123,7 @@ export function renderLiveView(container, ctx) {
             );
         }
         el.innerHTML = `
+            ${epg.stale ? `<div style="color:var(--accent);font-size:15px;margin-bottom:4px;">${escapeHtml(t("epgStaleNotice"))}</div>` : ""}
             ${epg.now ? `<div class="epg-row"><span class="epg-tag">${escapeHtml(t("nowPlaying"))}</span><span>${escapeHtml(epg.now.title)} <small style="color:var(--text-muted);">${escapeHtml(epg.now.start)} - ${escapeHtml(epg.now.end)}</small></span></div>` : ""}
             ${nowPct > 0 ? `<div class="progress-bar-track" style="height:5px;border-radius:999px;overflow:hidden;"><div class="progress-bar-fill" style="width:${nowPct}%"></div></div>` : ""}
             ${epg.next ? `<div class="epg-row"><span class="epg-tag">${escapeHtml(t("nextUp"))}</span><span style="color:var(--text-secondary);">${escapeHtml(epg.next.title)} <small style="color:var(--text-muted);">${escapeHtml(epg.next.start)} - ${escapeHtml(epg.next.end)}</small></span></div>` : ""}
@@ -182,10 +201,11 @@ export function renderLiveView(container, ctx) {
                 <h2 style="font-size:32px;font-weight:700;">${escapeHtml(activeChannel.name)}</h2>
             </div>
             <div id="live-epg-box" class="epg-box"></div>
-            <div style="display:flex;gap:16px;">
+            <div style="display:flex;gap:14px;flex-wrap:wrap;">
                 <button id="btn-watch-live" class="btn btn-primary" data-focusable>${escapeHtml(t("watchFullscreen"))}</button>
                 <button id="btn-preview-live" class="btn btn-secondary" data-focusable>${escapeHtml(t("previewLive"))}</button>
                 <button id="btn-fav-live" class="btn btn-secondary" data-focusable>${escapeHtml(fav ? t("removeFavorite") : t("addFavorite"))}</button>
+                ${!isKids ? `<button id="btn-hide-live" class="btn btn-secondary" data-focusable>${escapeHtml(t("hideChannel"))}</button>` : ""}
             </div>
         `;
         const filtered = getFilteredChannels();
@@ -203,12 +223,25 @@ export function renderLiveView(container, ctx) {
                 fallbackUrl: activeChannel.fallbackUrl,
                 fallbackUrl2: activeChannel.fallbackUrl2,
                 channelList: filtered,
-                channelIndex: idx
+                channelIndex: idx,
+                tvgId: activeChannel.tvgId
             });
         });
         detail.querySelector("#btn-preview-live").addEventListener("click", () => {
             startMiniPreview(activeChannel);
         });
+        const hideBtn = detail.querySelector("#btn-hide-live");
+        if (hideBtn) {
+            hideBtn.addEventListener("click", () => {
+                try {
+                    toggleHiddenItem("live", activeChannel.id, null, profileId);
+                    activeChannel = null;
+                    render();
+                } catch {
+                    ctx.showToast(t("storageFull"));
+                }
+            });
+        }
         const favBtn = detail.querySelector("#btn-fav-live");
         favBtn.addEventListener("click", () => {
             try {
@@ -253,7 +286,8 @@ export function renderLiveView(container, ctx) {
                     fallbackUrl: ch.fallbackUrl,
                     fallbackUrl2: ch.fallbackUrl2,
                     channelList: filtered,
-                    channelIndex: idx
+                    channelIndex: idx,
+                    tvgId: ch.tvgId
                 });
             });
         });
@@ -306,7 +340,10 @@ export function renderLiveView(container, ctx) {
     }
 
     function render() {
+        const categories = getCategories();
         const filtered = getFilteredChannels();
+        const prefs = getCatalogPreferences(null, profileId);
+        const hiddenCount = Object.keys(prefs.hiddenItems.live || {}).length;
         const hasPin = Boolean(getParentalConfig().pin);
         const canLock = hasPin && selectedCatId !== "all" && selectedCatId !== "favorites";
         const locked = isCategoryLocked(selectedCatId);
@@ -319,8 +356,10 @@ export function renderLiveView(container, ctx) {
                     <span id="live-count-badge" class="brand-badge">${filtered.length}</span>
                 </div>
                 <div class="top-actions">
+                    ${!isKids ? `<button id="btn-manage-cats" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("manageCategories"))}</button>` : ""}
+                    ${!isKids && hiddenCount > 0 ? `<button id="btn-toggle-hidden" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(showHidden ? t("unhideAll") : t("showHiddenCount", { n: hiddenCount }))}</button>` : ""}
                     ${canLock ? `<button id="btn-lock-cat" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(locked ? t("unlockCategory") : t("lockCategory"))}</button>` : ""}
-                    <input id="inp-live-search" class="tv-input" style="width:360px;padding:10px 16px;" type="text" placeholder="${escapeHtml(t("searchChannels"))}" value="${escapeHtml(searchQuery)}" data-focusable />
+                    <input id="inp-live-search" class="tv-input" style="width:320px;padding:10px 16px;" type="text" placeholder="${escapeHtml(t("searchChannels"))}" value="${escapeHtml(searchQuery)}" data-focusable />
                 </div>
             </div>
             <div class="browse-shell">
@@ -341,6 +380,36 @@ export function renderLiveView(container, ctx) {
         `;
 
         container.querySelector("#btn-back").addEventListener("click", () => ctx.navigate("home"));
+
+        const manageBtn = container.querySelector("#btn-manage-cats");
+        if (manageBtn) {
+            manageBtn.addEventListener("click", () => {
+                openCategoryManagerModal(ctx, {
+                    type: "live",
+                    categories: rawCategories,
+                    profileId,
+                    onChanged: () => render()
+                });
+            });
+        }
+
+        const hiddenBtn = container.querySelector("#btn-toggle-hidden");
+        if (hiddenBtn) {
+            hiddenBtn.addEventListener("click", () => {
+                if (!showHidden) {
+                    showHidden = true;
+                    render();
+                } else {
+                    try {
+                        unhideAllItems("live", null, profileId);
+                    } catch {
+                        ctx.showToast(t("storageFull"));
+                    }
+                    showHidden = false;
+                    render();
+                }
+            });
+        }
 
         const lockBtn = container.querySelector("#btn-lock-cat");
         if (lockBtn) {

@@ -256,9 +256,10 @@ export async function loadXtreamVodInfo(config, vodId, fetchImpl = fetch) {
     };
 }
 
-function normalizeEpgListings(raw) {
+function normalizeEpgListings(raw, offsetHoursOverride = null) {
     if (!Array.isArray(raw)) return { now: null, next: null, listings: [] };
-    const offsetSec = (Number(getSettings().epgOffsetHours) || 0) * 3600;
+    const offsetHrs = offsetHoursOverride !== null && offsetHoursOverride !== undefined ? Number(offsetHoursOverride) || 0 : Number(getSettings().epgOffsetHours) || 0;
+    const offsetSec = offsetHrs * 3600;
     const nowSec = Math.floor(Date.now() / 1000) - offsetSec;
     const listings = raw.map((item) => {
         const startTs = Number(item.start_timestamp || 0);
@@ -325,5 +326,5 @@ export async function loadXtreamShortEpg(config, streamId, limit = 6, fetchImpl 
         }
     }
 
-    return normalizeEpgListings(raw);
+    return normalizeEpgListings(raw, config && config.epgOffsetHours);
 }

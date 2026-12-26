@@ -71,6 +71,20 @@ export async function setCachedCatalog(profileId, data) {
     });
 }
 
+export async function getCachedEpg(profileId) {
+    if (!profileId) return null;
+    return getCachedCatalog(`epg:${profileId}`);
+}
+
+export async function setCachedEpg(profileId, payload, cachedAt = Date.now()) {
+    if (!profileId || !payload) return;
+    return setCachedCatalog(`epg:${profileId}`, {
+        entries: payload.entries || [],
+        nameIndex: payload.nameIndex || [],
+        cachedAt
+    });
+}
+
 export async function deleteCachedCatalog(profileId) {
     if (!profileId) return;
     const db = await openDb();

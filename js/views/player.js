@@ -1,4 +1,6 @@
-import { getRecentChannelIds, isCategoryLocked, recordRecentChannel, saveResumeProgress } from "../api/playlist-store.js";
+import { getCatalogPreferences, isItemHidden } from "../api/catalog-preferences.js";
+import { getActiveProfileId, getRecentChannelIds, isCategoryLocked, recordRecentChannel, saveResumeProgress } from "../api/playlist-store.js";
+import { getXmltvNowNext, loadXmltvEpg } from "../api/xmltv.js";
 import {
     DISPLAY_MODES,
     OSD_TIMEOUTS,
@@ -77,8 +79,39 @@ export function renderPlayerView(container, ctx, media) {
     let scrub = null;
     let scrubIdleTimer = null;
     let liveJumpNoticeShown = false;
+    let sleepMinutes = 0;
+    let sleepTimer = null;
+    let sleepWarnTimer = null;
 
     let saveInterval = null;
+
+    const clearSleepTimers = () => {
+        if (sleepTimer) {
+            clearTimeout(sleepTimer);
+            sleepTimer = null;
+        }
+        if (sleepWarnTimer) {
+            clearTimeout(sleepWarnTimer);
+            sleepWarnTimer = null;
+        }
+    };
+
+    const setSleepTimer = (mins) => {
+        clearSleepTimers();
+        sleepMinutes = mins;
+        if (mins > 0) {
+            const totalMs = mins * 60 * 1000;
+            if (totalMs > 30000) {
+                sleepWarnTimer = setTimeout(() => {
+                    ctx.showToast(t("sleepWarning"));
+                }, totalMs - 30000);
+            }
+            sleepTimer = setTimeout(() => {
+                sleepMinutes = 0;
+                exitPlayer();
+            }, totalMs);
+        }
+    };
 
     const persistProgress = () => {
         if (currentMedia.type === "live") return;
@@ -170,9 +203,18 @@ export function renderPlayerView(container, ctx, media) {
         return true;
     };
 
+    const getUnlockedVisibleChannels = () => {
+        if (!Array.isArray(currentMedia.channelList)) return [];
+        const profileId = (ctx.store.config && ctx.store.config.id) || getActiveProfileId();
+        const prefs = getCatalogPreferences(null, profileId);
+        return currentMedia.channelList.filter(
+            (ch) => !isCategoryLocked(ch.categoryId) && !isItemHidden("live", ch.id, ch.categoryId, prefs)
+        );
+    };
+
     const switchLiveChannel = (delta) => {
         if (currentMedia.type !== "live" || !Array.isArray(currentMedia.channelList)) return;
-        const list = currentMedia.channelList.filter((ch) => !isCategoryLocked(ch.categoryId));
+        const list = getUnlockedVisibleChannels();
         if (list.length === 0) return;
         const curPos = Math.max(0, list.findIndex((ch) => ch.id === currentMedia.id));
         const nextIdx = (curPos + delta + list.length) % list.length;
@@ -182,6 +224,7 @@ export function renderPlayerView(container, ctx, media) {
             id: nextCh.id,
             streamId: nextCh.streamId,
             tvArchive: nextCh.tvArchive,
+            tvgId: nextCh.tvgId,
             title: nextCh.name,
             poster: nextCh.logo,
             streamUrl: nextCh.streamUrl,
@@ -203,7 +246,7 @@ export function renderPlayerView(container, ctx, media) {
 
     const jumpToChannelNumber = (num) => {
         if (currentMedia.type !== "live" || !Array.isArray(currentMedia.channelList)) return;
-        const list = currentMedia.channelList.filter((ch) => !isCategoryLocked(ch.categoryId));
+        const list = getUnlockedVisibleChannels();
         if (num < 1 || num > list.length) return;
         const nextCh = list[num - 1];
         currentMedia = {
@@ -211,6 +254,7 @@ export function renderPlayerView(container, ctx, media) {
             id: nextCh.id,
             streamId: nextCh.streamId,
             tvArchive: nextCh.tvArchive,
+            tvgId: nextCh.tvgId,
             title: nextCh.name,
             poster: nextCh.logo,
             streamUrl: nextCh.streamUrl,
@@ -350,6 +394,27 @@ export function renderPlayerView(container, ctx, media) {
         });
     };
 
+    const fetchActiveChannelEpg = async (limit = 20) => {
+        const cfg = ctx.store.config;
+        const profileId = (cfg && cfg.id) || getActiveProfileId();
+        const extUrl = (cfg && cfg.epgUrl) || ctx.store.data.epgUrl || "";
+        if (cfg && cfg.epgEnabled !== false && extUrl && (cfg.type !== "xtream" || !currentMedia.streamId || cfg.epgUrl)) {
+            const mapRes = await loadXmltvEpg(extUrl, fetch, 20000, profileId);
+            const offsetHrs = cfg.epgOffsetHours !== undefined ? cfg.epgOffsetHours : null;
+            const res = getXmltvNowNext(
+                mapRes,
+                { tvgId: currentMedia.tvgId, name: currentMedia.title },
+                Math.floor(Date.now() / 1000),
+                offsetHrs
+            );
+            if (res.now || res.next || (res.listings && res.listings.length > 0)) return res;
+        }
+        if (cfg && cfg.type === "xtream" && currentMedia.streamId) {
+            return loadXtreamShortEpg(cfg, currentMedia.streamId, limit);
+        }
+        return { now: null, next: null, listings: [] };
+    };
+
     const openEpgGuide = async () => {
         if (currentMedia.type !== "live") return;
         epgDrawerOpen = !epgDrawerOpen;
@@ -359,14 +424,10 @@ export function renderPlayerView(container, ctx, media) {
         }
         epgLoading = true;
         render();
-        if (ctx.store.config && ctx.store.config.type === "xtream" && currentMedia.streamId) {
-            try {
-                const res = await loadXtreamShortEpg(ctx.store.config, currentMedia.streamId, 20);
-                epgListings = res.listings || [];
-            } catch {
-                epgListings = [];
-            }
-        } else {
+        try {
+            const res = await fetchActiveChannelEpg(20);
+            epgListings = res.listings || [];
+        } catch {
             epgListings = [];
         }
         epgLoading = false;
@@ -507,6 +568,11 @@ export function renderPlayerView(container, ctx, media) {
                         <span class="brand-badge">${escapeHtml(s.autoPlayNextEpisode ? t("enabled") : t("disabled"))}</span>
                     </button>
 
+                    <button id="btn-psleep" class="channel-row" style="justify-content:space-between;" data-focusable>
+                        <span>${escapeHtml(t("sleepTimer"))}</span>
+                        <span class="brand-badge">${escapeHtml(sleepMinutes > 0 ? t("sleepMinutes", { n: sleepMinutes }) : t("sleepOff"))}</span>
+                    </button>
+
                     ${
                         videoSize
                             ? `<div style="font-size:17px;color:var(--text-secondary);padding-top:6px;">${escapeHtml(t("resolutionLabel"))}: ${videoSize.width}×${videoSize.height}</div>`
@@ -616,6 +682,12 @@ export function renderPlayerView(container, ctx, media) {
             });
             backdrop.querySelector("#btn-pautoplay").addEventListener("click", () => {
                 saveSettingAndRefresh({ autoPlayNextEpisode: !s.autoPlayNextEpisode }, "#btn-pautoplay");
+            });
+            backdrop.querySelector("#btn-psleep").addEventListener("click", () => {
+                const opts = [0, 15, 30, 60, 90];
+                const next = opts[(opts.indexOf(sleepMinutes) + 1) % opts.length];
+                setSleepTimer(next);
+                renderDrawer("#btn-psleep");
             });
 
             const focusEl = focusSelector ? backdrop.querySelector(focusSelector) : null;
@@ -742,9 +814,9 @@ export function renderPlayerView(container, ctx, media) {
 
         ctx.player.openAndPlay(currentMedia.streamUrl, currentMedia.startPositionMs || 0);
 
-        if (currentMedia.type === "live" && currentMedia.streamId && ctx.store.config && ctx.store.config.type === "xtream") {
+        if (currentMedia.type === "live") {
             const targetId = currentMedia.id;
-            loadXtreamShortEpg(ctx.store.config, currentMedia.streamId, 4)
+            fetchActiveChannelEpg(4)
                 .then((res) => {
                     if (currentMedia.id !== targetId) return;
                     liveNowNext = res;
@@ -770,6 +842,7 @@ export function renderPlayerView(container, ctx, media) {
         if (reconnectTimer) clearTimeout(reconnectTimer);
         if (subtitleTimer) clearTimeout(subtitleTimer);
         if (digitTimer) clearTimeout(digitTimer);
+        clearSleepTimers();
         clearScrubTimers();
         if (settingsDrawerEl) {
             settingsDrawerEl.remove();
@@ -842,11 +915,15 @@ export function renderPlayerView(container, ctx, media) {
         const isLive = currentMedia.type === "live";
         const s = getSettings();
         const recentChannels = isLive
-            ? getRecentChannelIds()
-                  .filter((id) => id !== currentMedia.id)
-                  .map((id) => ctx.store.data.channels.find((c) => c.id === id))
-                  .filter((c) => c && !isCategoryLocked(c.categoryId))
-                  .slice(0, 6)
+            ? (() => {
+                  const profileId = (ctx.store.config && ctx.store.config.id) || getActiveProfileId();
+                  const prefs = getCatalogPreferences(null, profileId);
+                  return getRecentChannelIds()
+                      .filter((id) => id !== currentMedia.id)
+                      .map((id) => ctx.store.data.channels.find((c) => c.id === id))
+                      .filter((c) => c && !isCategoryLocked(c.categoryId) && !isItemHidden("live", c.id, c.categoryId, prefs))
+                      .slice(0, 6);
+              })()
             : [];
         container.innerHTML = `
             <div class="player-screen ${osdVisible ? "" : "osd-hidden"}">
@@ -1157,6 +1234,7 @@ export function renderPlayerView(container, ctx, media) {
             if (reconnectTimer) clearTimeout(reconnectTimer);
             if (subtitleTimer) clearTimeout(subtitleTimer);
             if (digitTimer) clearTimeout(digitTimer);
+            clearSleepTimers();
             clearScrubTimers();
             if (settingsDrawerEl) {
                 settingsDrawerEl.remove();

@@ -808,3 +808,110 @@ test("AvPlayAdapter.getVideoSize uses stream dimensions instead of display rect 
     assert.equal(JSON.parse(mem.get("tsiptv.settings")).displayMode, "PLAYER_DISPLAY_MODE_LETTER_BOX");
     delete globalThis.localStorage;
 });
+
+import {
+    renameProfile,
+    moveProfileOrder,
+    recordProfileStatus,
+    sanitizeErrorMessage,
+    sanitizeHost
+} from "../js/api/playlist-store.js";
+import {
+    applyCategoryPreferences,
+    getCatalogPreferences,
+    isItemHidden,
+    moveCategoryOrder,
+    resetCatalogPreferences,
+    toggleHiddenCategory,
+    toggleHiddenItem,
+    togglePinnedCategory
+} from "../js/api/catalog-preferences.js";
+import { applyBackup, exportBackup, parseAndValidateBackup } from "../js/api/backup.js";
+
+test("profile rename, reorder, and sanitized status preserve IDs and hide secrets", () => {
+    const storage = createMemoryStorage();
+    const p1 = saveProfile({ type: "xtream", name: "Main", serverUrl: "http://secret.tv:8080", username: "u1", password: "p1" }, storage);
+    const p2 = saveProfile({ type: "m3u", name: "Second", m3uUrl: "https://m3u.test/list?token=abc" }, storage);
+    toggleFavorite("live", "ch-1", storage, p1.id);
+
+    const renamed = renameProfile(p1.id, "Living Room", storage);
+    assert.equal(renamed.id, p1.id);
+    assert.equal(isFavorite("live", "ch-1", storage, p1.id), true);
+
+    const reordered = moveProfileOrder(p2.id, -1, storage);
+    assert.equal(reordered[0].id, p2.id);
+
+    const status = recordProfileStatus(p1.id, { ok: false, error: new Error("Failed http://u1:p1@secret.tv:8080/get.php") }, storage);
+    assert.equal(status.lastError.includes("secret.tv"), false);
+    assert.equal(sanitizeHost("https://example.com:8443/path?tok=1"), "example.com");
+    assert.equal(sanitizeErrorMessage("Error at http://user:pass@host/x"), "Error at [server]");
+});
+
+test("catalog-preferences handles hide, pin, order, corrupt JSON, and reset without deleting favorites", () => {
+    const storage = createMemoryStorage();
+    const p1 = saveProfile({ type: "m3u", name: "P1", m3uUrl: "http://a/1.m3u" }, storage);
+    toggleFavorite("live", "ch-1", storage, p1.id);
+
+    // Corrupt JSON returns safe defaults
+    storage.setItem("tsiptv.catalogPrefs", "{corrupt");
+    const empty = getCatalogPreferences(storage, p1.id);
+    assert.deepEqual(empty.pinnedCategories.live, []);
+
+    const cats = [{ id: "c1", name: "News" }, { id: "c2", name: "Sports" }, { id: "c3", name: "Kids" }];
+    toggleHiddenCategory("live", "c1", storage, p1.id);
+    togglePinnedCategory("live", "c3", storage, p1.id);
+    moveCategoryOrder("live", "c2", -1, ["c1", "c2", "c3"], storage, p1.id);
+    toggleHiddenItem("live", "ch-2", storage, p1.id);
+
+    const prefs = getCatalogPreferences(storage, p1.id);
+    const ordered = applyCategoryPreferences(cats, "live", prefs, false);
+    assert.deepEqual(ordered.map((c) => c.id), ["c3", "c2"]);
+    assert.equal(isItemHidden("live", "ch-1", "c1", prefs), true);
+    assert.equal(isItemHidden("live", "ch-2", "c2", prefs), true);
+    assert.equal(isItemHidden("live", "ch-3", "c2", prefs), false);
+
+    resetCatalogPreferences("live", storage, p1.id);
+    assert.equal(isFavorite("live", "ch-1", storage, p1.id), true);
+    assert.equal(applyCategoryPreferences(cats, "live", getCatalogPreferences(storage, p1.id), false).length, 3);
+});
+
+test("xmltv matches by normalized channel name, applies per-source offset, and handles timezone", () => {
+    const nowSec = Math.floor(Date.UTC(2026, 11, 26, 12, 30, 0) / 1000);
+    const xml = `
+        <tv>
+            <channel id="bbc-one-uk"><display-name>BBC One HD</display-name></channel>
+            <programme start="20261226120000 +0000" stop="20261226130000 +0000" channel="bbc-one-uk">
+                <title>News at Twelve</title>
+            </programme>
+        </tv>
+    `;
+    const map = parseXmltv(xml, nowSec);
+    // Match by name without tvgId
+    const res = getXmltvNowNext(map, { tvgId: "", name: "BBC One 4K" }, nowSec, 0);
+    assert.equal(res.now.title, "News at Twelve");
+
+    // Offset shifts displayed start time without mutating source
+    const shifted = getXmltvNowNext(map, { tvgId: "bbc-one-uk", name: "BBC One" }, nowSec, 2);
+    assert.ok(shifted.listings[0].start !== res.listings[0].start);
+});
+
+test("backup export omits secrets and import validates and restores preferences", () => {
+    const srcStorage = createMemoryStorage();
+    const p1 = saveProfile({ type: "xtream", name: "Family", serverUrl: "http://tv.test:8080", username: "u", password: "secret_password_123" }, srcStorage);
+    toggleFavorite("vod", "mov-7", srcStorage, p1.id);
+    setParentalPin("9999", srcStorage, p1.id);
+
+    const json = exportBackup(srcStorage);
+    assert.equal(json.includes("secret_password_123"), false);
+    assert.equal(json.includes("9999"), false);
+
+    const { summary, data } = parseAndValidateBackup(json);
+    assert.equal(summary.profilesCount, 1);
+    assert.equal(summary.favoritesCount, 1);
+
+    const dstStorage = createMemoryStorage();
+    applyBackup(data, { mode: "replace", storage: dstStorage });
+    assert.equal(isFavorite("vod", "mov-7", dstStorage, p1.id), true);
+
+    assert.throws(() => parseAndValidateBackup('{"version": 999}'), /Unsupported backup version/);
+});

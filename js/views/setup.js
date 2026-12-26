@@ -11,8 +11,12 @@ import { requireCurrentPin } from "./pin-modal.js";
 
 export function renderSetupView(container, ctx, params = {}) {
     const isNew = Boolean(params && params.createNew);
-    const saved = !isNew && ctx.store.config ? ctx.store.config : {};
+    const editProfile = params && params.editProfile ? params.editProfile : null;
+    const saved = !isNew ? editProfile || ctx.store.config || {} : {};
     let mode = saved.type === "m3u" ? "m3u" : "xtream";
+    let epgEnabled = saved.epgEnabled !== false;
+    let epgOffsetHours = Number(saved.epgOffsetHours) || 0;
+    let isKidsMode = Boolean(saved.isKidsMode);
     let loading = false;
     let errorMsg = "";
     let pairingStatus = t("qrHint");
@@ -132,7 +136,14 @@ export function renderSetupView(container, ctx, params = {}) {
         }
 
         try {
-            await ctx.connectPlaylist(config);
+            const enriched = {
+                ...config,
+                epgUrl: config.epgUrl !== undefined ? config.epgUrl : (container.querySelector("#inp-epg-url") ? container.querySelector("#inp-epg-url").value.trim() : ""),
+                epgEnabled,
+                epgOffsetHours,
+                isKidsMode
+            };
+            await ctx.connectPlaylist(enriched);
             if (pairing) pairing.stop();
             ctx.navigate("home");
         } catch (err) {
@@ -197,6 +208,18 @@ export function renderSetupView(container, ctx, params = {}) {
                         </div>
                     `
                     }
+
+                    <div class="input-group" style="margin-bottom:14px;">
+                        <label class="input-label" for="inp-epg-url">${escapeHtml(t("epgUrlLabel"))}</label>
+                        <input id="inp-epg-url" class="tv-input" style="padding:12px 16px;" type="text" placeholder="https://example.com/epg.xml" value="${escapeHtml(saved.epgUrl || "")}" data-focusable />
+                    </div>
+
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+                        <button id="btn-epg-toggle" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("epgEnabledLabel"))}: ${escapeHtml(epgEnabled ? t("enabled") : t("disabled"))}</button>
+                        <button id="btn-epg-offset-minus" class="btn btn-secondary btn-sm" data-focusable>EPG ${epgOffsetHours >= 0 ? `+${epgOffsetHours}h` : `${epgOffsetHours}h`} −</button>
+                        <button id="btn-epg-offset-plus" class="btn btn-secondary btn-sm" data-focusable>+</button>
+                        <button id="btn-kids-toggle" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("kidsModeLabel"))}: ${escapeHtml(isKidsMode ? t("enabled") : t("disabled"))}</button>
+                    </div>
 
                     <div>
                         <button id="btn-connect" class="btn btn-primary" data-focusable ${loading ? "disabled" : ""}>
@@ -311,6 +334,23 @@ export function renderSetupView(container, ctx, params = {}) {
             mode = "m3u";
             errorMsg = "";
             render();
+        });
+
+        container.querySelector("#btn-epg-toggle").addEventListener("click", () => {
+            epgEnabled = !epgEnabled;
+            container.querySelector("#btn-epg-toggle").textContent = `${t("epgEnabledLabel")}: ${epgEnabled ? t("enabled") : t("disabled")}`;
+        });
+        container.querySelector("#btn-epg-offset-minus").addEventListener("click", () => {
+            epgOffsetHours = Math.max(-12, epgOffsetHours - 1);
+            container.querySelector("#btn-epg-offset-minus").textContent = `EPG ${epgOffsetHours >= 0 ? `+${epgOffsetHours}h` : `${epgOffsetHours}h`} −`;
+        });
+        container.querySelector("#btn-epg-offset-plus").addEventListener("click", () => {
+            epgOffsetHours = Math.min(12, epgOffsetHours + 1);
+            container.querySelector("#btn-epg-offset-minus").textContent = `EPG ${epgOffsetHours >= 0 ? `+${epgOffsetHours}h` : `${epgOffsetHours}h`} −`;
+        });
+        container.querySelector("#btn-kids-toggle").addEventListener("click", () => {
+            isKidsMode = !isKidsMode;
+            container.querySelector("#btn-kids-toggle").textContent = `${t("kidsModeLabel")}: ${isKidsMode ? t("enabled") : t("disabled")}`;
         });
 
         container.querySelector("#btn-connect").addEventListener("click", () => {

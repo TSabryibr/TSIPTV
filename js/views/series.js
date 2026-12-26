@@ -1,4 +1,6 @@
+import { applyCategoryPreferences, getCatalogPreferences, isItemHidden } from "../api/catalog-preferences.js";
 import {
+    getActiveProfileId,
     getParentalConfig,
     getResumeMap,
     isCategoryLocked,
@@ -10,25 +12,35 @@ import {
 import { loadXtreamSeriesInfo } from "../api/xtream.js";
 import { t } from "../i18n.js";
 import { escapeHtml } from "../utils/html.js";
+import { openCategoryManagerModal } from "./category-manager-modal.js";
 import { guardCategoryAccess, requireCurrentPin } from "./pin-modal.js";
 
 const WINDOW_CHUNK = 50;
 
 export function renderSeriesView(container, ctx) {
-    const categories = [
-        { id: "all", name: t("allSeries") },
-        { id: "favorites", name: `★ ${t("favorites")}` },
-        ...ctx.store.data.categories.series
-    ];
+    const rawCategories = ctx.store.data.categories.series;
     const allSeries = ctx.store.data.series;
+    const profileId = (ctx.store.config && ctx.store.config.id) || getActiveProfileId();
+    const isKids = Boolean(ctx.store.config && ctx.store.config.isKidsMode);
     let selectedCatId = "all";
     let searchQuery = "";
     let visibleLimit = WINDOW_CHUNK;
     let searchTimer = null;
 
+    function getCategories() {
+        const prefs = getCatalogPreferences(null, profileId);
+        return [
+            { id: "all", name: t("allSeries") },
+            { id: "favorites", name: `★ ${t("favorites")}` },
+            ...applyCategoryPreferences(rawCategories, "series", prefs, false)
+        ];
+    }
+
     function getFilteredSeries() {
         const q = searchQuery.trim().toLowerCase();
+        const prefs = getCatalogPreferences(null, profileId);
         return allSeries.filter((s) => {
+            if (isItemHidden("series", s.id, s.categoryId, prefs)) return false;
             if (selectedCatId === "favorites") {
                 if (!isFavorite("series", s.id) || isCategoryLocked(s.categoryId)) return false;
             } else if (selectedCatId === "all") {
@@ -245,6 +257,7 @@ export function renderSeriesView(container, ctx) {
     }
 
     function render() {
+        const categories = getCategories();
         const filtered = getFilteredSeries();
         const hasPin = Boolean(getParentalConfig().pin);
         const canLock = hasPin && selectedCatId !== "all" && selectedCatId !== "favorites";
@@ -258,6 +271,7 @@ export function renderSeriesView(container, ctx) {
                     <span id="series-count-badge" class="brand-badge">${filtered.length}</span>
                 </div>
                 <div class="top-actions">
+                    ${!isKids ? `<button id="btn-manage-cats" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("manageCategories"))}</button>` : ""}
                     ${canLock ? `<button id="btn-lock-cat" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(locked ? t("unlockCategory") : t("lockCategory"))}</button>` : ""}
                     <input id="inp-series-search" class="tv-input" style="width:380px;padding:10px 16px;" type="text" placeholder="${escapeHtml(t("searchSeries"))}" value="${escapeHtml(searchQuery)}" data-focusable />
                 </div>
@@ -279,6 +293,17 @@ export function renderSeriesView(container, ctx) {
         `;
 
         container.querySelector("#btn-back").addEventListener("click", () => ctx.navigate("home"));
+        const manageBtn = container.querySelector("#btn-manage-cats");
+        if (manageBtn) {
+            manageBtn.addEventListener("click", () => {
+                openCategoryManagerModal(ctx, {
+                    type: "series",
+                    categories: rawCategories,
+                    profileId,
+                    onChanged: () => render()
+                });
+            });
+        }
         const lockBtn = container.querySelector("#btn-lock-cat");
         if (lockBtn) {
             lockBtn.addEventListener("click", () => {

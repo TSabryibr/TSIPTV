@@ -1,4 +1,11 @@
-import { PlaylistStore, getActiveProfileId, getPlaylistConfig, savePlaylistConfig } from "./api/playlist-store.js";
+import {
+    PlaylistStore,
+    getActiveProfileId,
+    getDefaultProfileId,
+    getPlaylistConfig,
+    recordProfileStatus,
+    savePlaylistConfig
+} from "./api/playlist-store.js";
 import { applyTheme, getSettings } from "./api/settings-store.js";
 import { applyDocumentDirection, getLanguage, setLanguage, t } from "./i18n.js";
 import { FocusManager } from "./nav/focus-manager.js";
@@ -82,7 +89,14 @@ class App {
         this.store.config = target;
         this.store.data = data;
         if (target.id) {
-            // Persist to IndexedDB under the newly saved profile id
+            recordProfileStatus(target.id, {
+                ok: true,
+                counts: {
+                    channels: data.channels.length,
+                    movies: data.movies.length,
+                    series: data.series.length
+                }
+            });
             import("./api/catalog-cache.js").then((m) => m.setCachedCatalog(target.id, data)).catch(() => {});
         }
     }
@@ -377,7 +391,12 @@ class App {
 
     async _bootSequence() {
         const settings = getSettings();
-        const saved = getPlaylistConfig();
+        const defaultId = getDefaultProfileId();
+        const saved =
+            (defaultId && getPlaylistConfig && (() => {
+                const prof = getPlaylistConfig();
+                return prof;
+            })()) || getPlaylistConfig();
         if (settings.autoLoadLast && saved) {
             try {
                 const cached = await this.store.loadCached(saved);

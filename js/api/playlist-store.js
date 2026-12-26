@@ -1,10 +1,13 @@
 import { deleteCachedCatalog, getCachedCatalog, setCachedCatalog } from "./catalog-cache.js";
+import { deleteCatalogPreferences } from "./catalog-preferences.js";
 import { loadM3UPlaylist } from "./m3u.js";
+import { getSettings } from "./settings-store.js";
 import { loadXtreamPlaylist } from "./xtream.js";
 
 const PLAYLIST_KEY = "tsiptv.playlist";
 const PROFILES_KEY = "tsiptv.profiles";
 const ACTIVE_PROFILE_KEY = "tsiptv.activeProfileId";
+const DEFAULT_PROFILE_KEY = "tsiptv.defaultProfileId";
 const RESUME_KEY = "tsiptv.resume";
 const FAVORITES_KEY = "tsiptv.favorites";
 const RECENT_CHANNELS_KEY = "tsiptv.recentChannels";
@@ -34,17 +37,28 @@ function resolveProfileScope(storage, profileId) {
     return profileId || getActiveProfileId(storage) || "default";
 }
 
+export function sanitizeHost(rawUrl) {
+    const str = String(rawUrl || "").trim();
+    if (!str) return "";
+    try {
+        const normalized = /^https?:\/\//i.test(str) ? str : `http://${str}`;
+        return new URL(normalized).hostname || "";
+    } catch {
+        return "";
+    }
+}
+
+export function sanitizeErrorMessage(err) {
+    const raw = err && err.message ? String(err.message) : String(err || "Unknown error");
+    return raw.replace(/https?:\/\/[^\s)]+/gi, "[server]").slice(0, 140);
+}
+
 function defaultProfileName(config) {
     if (config.name && config.name.trim()) return config.name.trim();
+    if (config.type === "demo") return "Free Demo";
     if (config.type === "xtream") {
-        try {
-            const u = new URL(
-                /^https?:\/\//i.test(config.serverUrl) ? config.serverUrl : `http://${config.serverUrl}`
-            );
-            return `${config.username || "Xtream"} @ ${u.hostname}`;
-        } catch {
-            return config.username || "Xtream Profile";
-        }
+        const host = sanitizeHost(config.serverUrl);
+        return host ? `${config.username || "Xtream"} @ ${host}` : config.username || "Xtream Profile";
     }
     return "M3U Playlist";
 }
@@ -82,6 +96,19 @@ export function getActiveProfileId(storage = null) {
     return store.getItem(ACTIVE_PROFILE_KEY);
 }
 
+export function getDefaultProfileId(storage = null) {
+    const store = getStorage(storage);
+    if (!store) return null;
+    return store.getItem(DEFAULT_PROFILE_KEY) || getActiveProfileId(store);
+}
+
+export function setDefaultProfileId(profileId, storage = null) {
+    const store = getStorage(storage);
+    if (!store) return;
+    if (profileId) store.setItem(DEFAULT_PROFILE_KEY, profileId);
+    else store.removeItem(DEFAULT_PROFILE_KEY);
+}
+
 export function setActiveProfileId(profileId, storage = null) {
     const store = getStorage(storage);
     if (!store || !profileId) return;
@@ -97,21 +124,86 @@ export function saveProfile(config, storage = null) {
     if (!store) return null;
     const profiles = getProfiles(store);
     const id = config.id || `prof-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const existing = profiles.find((p) => p.id === id) || {};
     const entry = {
+        ...existing,
         ...config,
         id,
         name: defaultProfileName(config),
+        epgUrl: config.epgUrl !== undefined ? String(config.epgUrl || "").trim() : existing.epgUrl || "",
+        epgEnabled: config.epgEnabled !== undefined ? Boolean(config.epgEnabled) : existing.epgEnabled !== false,
+        epgOffsetHours:
+            config.epgOffsetHours !== undefined
+                ? Number(config.epgOffsetHours) || 0
+                : existing.epgOffsetHours !== undefined
+                  ? Number(existing.epgOffsetHours) || 0
+                  : Number(getSettings(store).epgOffsetHours) || 0,
+        isKidsMode: config.isKidsMode !== undefined ? Boolean(config.isKidsMode) : Boolean(existing.isKidsMode),
         updatedAt: Date.now()
     };
 
-    const idx = profiles.findIndex((p) => p.id === id);
-    if (idx >= 0) profiles[idx] = entry;
-    else profiles.push(entry);
+    const nextProfiles = [...profiles];
+    const idx = nextProfiles.findIndex((p) => p.id === id);
+    if (idx >= 0) nextProfiles[idx] = entry;
+    else nextProfiles.push(entry);
 
-    store.setItem(PROFILES_KEY, JSON.stringify(profiles));
+    store.setItem(PROFILES_KEY, JSON.stringify(nextProfiles));
     store.setItem(ACTIVE_PROFILE_KEY, id);
     store.setItem(PLAYLIST_KEY, JSON.stringify(entry));
     return entry;
+}
+
+export function renameProfile(profileId, newName, storage = null) {
+    const store = getStorage(storage);
+    if (!store || !profileId) return null;
+    const clean = String(newName || "").trim();
+    if (!clean) return null;
+    const profiles = getProfiles(store);
+    const idx = profiles.findIndex((p) => p.id === profileId);
+    if (idx < 0) return null;
+    const updated = { ...profiles[idx], name: clean, updatedAt: Date.now() };
+    const nextProfiles = [...profiles];
+    nextProfiles[idx] = updated;
+    store.setItem(PROFILES_KEY, JSON.stringify(nextProfiles));
+    if (getActiveProfileId(store) === profileId) {
+        store.setItem(PLAYLIST_KEY, JSON.stringify(updated));
+    }
+    return updated;
+}
+
+export function moveProfileOrder(profileId, delta, storage = null) {
+    const store = getStorage(storage);
+    if (!store || !profileId) return [];
+    const profiles = [...getProfiles(store)];
+    const idx = profiles.findIndex((p) => p.id === profileId);
+    const target = idx + delta;
+    if (idx < 0 || target < 0 || target >= profiles.length) return profiles;
+    const [item] = profiles.splice(idx, 1);
+    profiles.splice(target, 0, item);
+    store.setItem(PROFILES_KEY, JSON.stringify(profiles));
+    return profiles;
+}
+
+export function recordProfileStatus(profileId, { ok, error = "", counts = null }, storage = null) {
+    const store = getStorage(storage);
+    if (!store || !profileId) return null;
+    const profiles = getProfiles(store);
+    const idx = profiles.findIndex((p) => p.id === profileId);
+    if (idx < 0) return null;
+    const prev = profiles[idx];
+    const updated = {
+        ...prev,
+        lastSyncAt: ok ? Date.now() : prev.lastSyncAt || null,
+        lastError: ok ? "" : sanitizeErrorMessage(error),
+        counts: counts || prev.counts || null
+    };
+    const nextProfiles = [...profiles];
+    nextProfiles[idx] = updated;
+    store.setItem(PROFILES_KEY, JSON.stringify(nextProfiles));
+    if (getActiveProfileId(store) === profileId) {
+        store.setItem(PLAYLIST_KEY, JSON.stringify(updated));
+    }
+    return updated;
 }
 
 export function deleteProfile(profileId, storage = null) {
@@ -119,7 +211,6 @@ export function deleteProfile(profileId, storage = null) {
     if (!store) return [];
     const remaining = getProfiles(store).filter((p) => p.id !== profileId);
 
-    // Purge profile-scoped maps using Clone + Write + Invalidate before removing profile entry
     const allFavs = readAllScoped(store, FAVORITES_KEY);
     if (allFavs[profileId]) {
         const nextFavs = { ...allFavs };
@@ -144,9 +235,15 @@ export function deleteProfile(profileId, storage = null) {
         delete nextParental[profileId];
         writeAllScoped(store, PARENTAL_KEY, nextParental);
     }
+    deleteCatalogPreferences(profileId, store);
 
     store.setItem(PROFILES_KEY, JSON.stringify(remaining));
     deleteCachedCatalog(profileId).catch(() => {});
+
+    if (getDefaultProfileId(store) === profileId) {
+        if (remaining.length > 0) setDefaultProfileId(remaining[0].id, store);
+        else setDefaultProfileId(null, store);
+    }
 
     if (getActiveProfileId(store) === profileId) {
         if (remaining.length > 0) {
@@ -214,6 +311,11 @@ function readAllScoped(store, key) {
     }
 }
 
+function writeAllScoped(store, key, nextAll) {
+    store.setItem(key, JSON.stringify(nextAll));
+    invalidateScopedCache(store, key);
+}
+
 export function getResumeMap(storage = null, profileId = null) {
     const store = getStorage(storage);
     if (!store) return {};
@@ -235,14 +337,6 @@ export function isItemWatched(itemId, storage = null, profileId = null) {
     return entry.positionMs / entry.durationMs >= 0.9;
 }
 
-function writeAllScoped(store, key, nextAll) {
-    store.setItem(key, JSON.stringify(nextAll));
-    invalidateScopedCache(store, key);
-}
-
-/**
- * Persist resume progress without storing credentialed streamUrl strings.
- */
 export function saveResumeProgress(itemId, entry, storage = null, profileId = null) {
     const store = getStorage(storage);
     if (!store || !itemId) return;

@@ -1,4 +1,5 @@
-import { isCategoryLocked } from "../api/playlist-store.js";
+import { getCatalogPreferences, isItemHidden } from "../api/catalog-preferences.js";
+import { getActiveProfileId, isCategoryLocked } from "../api/playlist-store.js";
 import { loadXtreamSeriesInfo } from "../api/xtream.js";
 import { t } from "../i18n.js";
 import { escapeHtml } from "../utils/html.js";
@@ -19,14 +20,16 @@ export function renderSearchView(container, ctx) {
             return;
         }
 
+        const profileId = (ctx.store.config && ctx.store.config.id) || getActiveProfileId();
+        const prefs = getCatalogPreferences(null, profileId);
         const chMatches = ctx.store.data.channels
-            .filter((c) => !isCategoryLocked(c.categoryId) && c.name.toLowerCase().includes(q))
+            .filter((c) => !isCategoryLocked(c.categoryId) && !isItemHidden("live", c.id, c.categoryId, prefs) && c.name.toLowerCase().includes(q))
             .slice(0, MAX_RESULTS_PER_GROUP);
         const vodMatches = ctx.store.data.movies
-            .filter((m) => !isCategoryLocked(m.categoryId) && m.name.toLowerCase().includes(q))
+            .filter((m) => !isCategoryLocked(m.categoryId) && !isItemHidden("vod", m.id, m.categoryId, prefs) && m.name.toLowerCase().includes(q))
             .slice(0, MAX_RESULTS_PER_GROUP);
         const serMatches = ctx.store.data.series
-            .filter((s) => !isCategoryLocked(s.categoryId) && s.name.toLowerCase().includes(q))
+            .filter((s) => !isCategoryLocked(s.categoryId) && !isItemHidden("series", s.id, s.categoryId, prefs) && s.name.toLowerCase().includes(q))
             .slice(0, MAX_RESULTS_PER_GROUP);
 
         if (chMatches.length === 0 && vodMatches.length === 0 && serMatches.length === 0) {

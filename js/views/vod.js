@@ -1,4 +1,6 @@
+import { applyCategoryPreferences, getCatalogPreferences, isItemHidden } from "../api/catalog-preferences.js";
 import {
+    getActiveProfileId,
     getParentalConfig,
     getResumeMap,
     isCategoryLocked,
@@ -9,6 +11,7 @@ import {
 import { loadXtreamVodInfo } from "../api/xtream.js";
 import { t } from "../i18n.js";
 import { escapeHtml } from "../utils/html.js";
+import { openCategoryManagerModal } from "./category-manager-modal.js";
 import { guardCategoryAccess, requireCurrentPin } from "./pin-modal.js";
 
 const WINDOW_CHUNK = 50;
@@ -23,20 +26,29 @@ function formatTime(ms) {
 }
 
 export function renderVodView(container, ctx) {
-    const categories = [
-        { id: "all", name: t("allMovies") },
-        { id: "favorites", name: `★ ${t("favorites")}` },
-        ...ctx.store.data.categories.vod
-    ];
+    const rawCategories = ctx.store.data.categories.vod;
     const allMovies = ctx.store.data.movies;
+    const profileId = (ctx.store.config && ctx.store.config.id) || getActiveProfileId();
+    const isKids = Boolean(ctx.store.config && ctx.store.config.isKidsMode);
     let selectedCatId = "all";
     let searchQuery = "";
     let visibleLimit = WINDOW_CHUNK;
     let searchTimer = null;
 
+    function getCategories() {
+        const prefs = getCatalogPreferences(null, profileId);
+        return [
+            { id: "all", name: t("allMovies") },
+            { id: "favorites", name: `★ ${t("favorites")}` },
+            ...applyCategoryPreferences(rawCategories, "vod", prefs, false)
+        ];
+    }
+
     function getFilteredMovies() {
         const q = searchQuery.trim().toLowerCase();
+        const prefs = getCatalogPreferences(null, profileId);
         return allMovies.filter((m) => {
+            if (isItemHidden("vod", m.id, m.categoryId, prefs)) return false;
             if (selectedCatId === "favorites") {
                 if (!isFavorite("vod", m.id) || isCategoryLocked(m.categoryId)) return false;
             } else if (selectedCatId === "all") {
@@ -241,6 +253,7 @@ export function renderVodView(container, ctx) {
     }
 
     function render() {
+        const categories = getCategories();
         const filtered = getFilteredMovies();
         const hasPin = Boolean(getParentalConfig().pin);
         const canLock = hasPin && selectedCatId !== "all" && selectedCatId !== "favorites";
@@ -254,6 +267,7 @@ export function renderVodView(container, ctx) {
                     <span id="vod-count-badge" class="brand-badge">${filtered.length}</span>
                 </div>
                 <div class="top-actions">
+                    ${!isKids ? `<button id="btn-manage-cats" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("manageCategories"))}</button>` : ""}
                     ${canLock ? `<button id="btn-lock-cat" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(locked ? t("unlockCategory") : t("lockCategory"))}</button>` : ""}
                     <input id="inp-vod-search" class="tv-input" style="width:380px;padding:10px 16px;" type="text" placeholder="${escapeHtml(t("searchMovies"))}" value="${escapeHtml(searchQuery)}" data-focusable />
                 </div>
@@ -275,6 +289,17 @@ export function renderVodView(container, ctx) {
         `;
 
         container.querySelector("#btn-back").addEventListener("click", () => ctx.navigate("home"));
+        const manageBtn = container.querySelector("#btn-manage-cats");
+        if (manageBtn) {
+            manageBtn.addEventListener("click", () => {
+                openCategoryManagerModal(ctx, {
+                    type: "vod",
+                    categories: rawCategories,
+                    profileId,
+                    onChanged: () => render()
+                });
+            });
+        }
         const lockBtn = container.querySelector("#btn-lock-cat");
         if (lockBtn) {
             lockBtn.addEventListener("click", () => {

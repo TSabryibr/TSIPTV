@@ -1,3 +1,4 @@
+import { applyBackup, exportBackup, parseAndValidateBackup } from "../api/backup.js";
 import { deleteCachedCatalog } from "../api/catalog-cache.js";
 import {
     clearResumeHistory,
@@ -140,6 +141,8 @@ export function renderSettingsView(container, ctx) {
                     <div style="display:flex;gap:16px;flex-wrap:wrap;">
                         <button id="btn-clear-cache" class="btn btn-secondary" data-focusable>${escapeHtml(t("clearCache"))}</button>
                         <button id="btn-clear-history" class="btn btn-secondary" data-focusable>${escapeHtml(t("clearHistory"))}</button>
+                        <button id="btn-export-backup" class="btn btn-secondary" data-focusable>${escapeHtml(t("exportBackup"))}</button>
+                        <button id="btn-import-backup" class="btn btn-secondary" data-focusable>${escapeHtml(t("importBackup"))}</button>
                     </div>
                     <p style="color:var(--text-secondary);font-size:19px;line-height:1.5;">${escapeHtml(t("aboutPrivacy"))}</p>
                 </div>
@@ -276,6 +279,68 @@ export function renderSettingsView(container, ctx) {
         container.querySelector("#btn-clear-history").addEventListener("click", () => {
             clearResumeHistory(null, profileId);
             ctx.showToast(t("historyCleared"));
+        });
+
+        container.querySelector("#btn-export-backup").addEventListener("click", () => {
+            const json = exportBackup();
+            const bd = document.createElement("div");
+            bd.className = "modal-backdrop";
+            bd.setAttribute("data-focus-scope", "true");
+            bd.innerHTML = `
+                <div class="modal-card" style="width:920px;flex-direction:column;gap:16px;">
+                    <h2 style="font-size:28px;font-weight:700;">${escapeHtml(t("exportBackup"))}</h2>
+                    <p style="color:var(--text-secondary);font-size:18px;">${escapeHtml(t("backupCopied"))}</p>
+                    <textarea id="txt-backup-out" class="tv-input" style="height:260px;font-size:15px;" readonly data-focusable>${escapeHtml(json)}</textarea>
+                    <div><button id="btn-bkp-close" class="btn btn-primary" data-focusable data-autofocus="true">${escapeHtml(t("close"))}</button></div>
+                </div>
+            `;
+            bd.querySelector("#btn-bkp-close").addEventListener("click", () => {
+                bd.remove();
+                ctx.focus.popScope();
+            });
+            document.body.appendChild(bd);
+            ctx.focus.pushScope(bd);
+        });
+
+        container.querySelector("#btn-import-backup").addEventListener("click", () => {
+            const bd = document.createElement("div");
+            bd.className = "modal-backdrop";
+            bd.setAttribute("data-focus-scope", "true");
+            bd.innerHTML = `
+                <div class="modal-card" style="width:920px;flex-direction:column;gap:16px;">
+                    <h2 style="font-size:28px;font-weight:700;">${escapeHtml(t("importBackup"))}</h2>
+                    <textarea id="txt-backup-in" class="tv-input" style="height:240px;font-size:15px;" placeholder="{ ... }" data-focusable data-autofocus="true"></textarea>
+                    <div id="bkp-err" class="error-banner" style="display:none;margin-top:0;"></div>
+                    <div style="display:flex;gap:12px;">
+                        <button id="btn-bkp-merge" class="btn btn-primary" data-focusable>${escapeHtml(t("importMerge"))}</button>
+                        <button id="btn-bkp-replace" class="btn btn-secondary" data-focusable>${escapeHtml(t("importReplace"))}</button>
+                        <button id="btn-bkp-cancel" class="btn btn-secondary" data-focusable>${escapeHtml(t("cancel"))}</button>
+                    </div>
+                </div>
+            `;
+            const closeBd = () => {
+                bd.remove();
+                ctx.focus.popScope();
+            };
+            const runImport = (mode) => {
+                const raw = bd.querySelector("#txt-backup-in").value;
+                try {
+                    const { data } = parseAndValidateBackup(raw);
+                    applyBackup(data, { mode });
+                    closeBd();
+                    ctx.showToast(t("backupImported"));
+                    render("#btn-import-backup");
+                } catch {
+                    const errEl = bd.querySelector("#bkp-err");
+                    errEl.textContent = t("backupInvalid");
+                    errEl.style.display = "block";
+                }
+            };
+            bd.querySelector("#btn-bkp-merge").addEventListener("click", () => runImport("merge"));
+            bd.querySelector("#btn-bkp-replace").addEventListener("click", () => runImport("replace"));
+            bd.querySelector("#btn-bkp-cancel").addEventListener("click", closeBd);
+            document.body.appendChild(bd);
+            ctx.focus.pushScope(bd);
         });
 
         const targetEl = focusSelector ? container.querySelector(focusSelector) : null;

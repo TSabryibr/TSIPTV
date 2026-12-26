@@ -1,9 +1,11 @@
-import { getRecentChannelIds, getResumeList, isCategoryLocked } from "../api/playlist-store.js";
+import { getCatalogPreferences, isItemHidden } from "../api/catalog-preferences.js";
+import { getActiveProfileId, getRecentChannelIds, getResumeList, isCategoryLocked } from "../api/playlist-store.js";
 import { loadXtreamSeriesInfo } from "../api/xtream.js";
 import { t } from "../i18n.js";
 import { escapeHtml } from "../utils/html.js";
 import { renderBrandLogo } from "../utils/logo.js";
 import { requireCurrentPin } from "./pin-modal.js";
+import { openSourcesModal } from "./sources-modal.js";
 
 function formatTime(ms) {
     const sec = Math.max(0, Math.floor(ms / 1000));
@@ -31,12 +33,16 @@ export function renderHomeView(container, ctx) {
         })
         .slice(0, 5);
 
+    const cfg = ctx.store.config;
+    const profileId = (cfg && cfg.id) || getActiveProfileId();
+    const prefs = getCatalogPreferences(null, profileId);
+    const isKids = Boolean(cfg && cfg.isKidsMode);
+
     const recentLiveChannels = getRecentChannelIds()
         .map((id) => channels.find((c) => c.id === id))
-        .filter((c) => c && !isCategoryLocked(c.categoryId))
+        .filter((c) => c && !isCategoryLocked(c.categoryId) && !isItemHidden("live", c.id, c.categoryId, prefs))
         .slice(0, 6);
 
-    const cfg = ctx.store.config;
     const profileLabel =
         (cfg && cfg.name) || (cfg && cfg.type ? cfg.type.toUpperCase() : "IPTV");
 
@@ -49,10 +55,11 @@ export function renderHomeView(container, ctx) {
             </div>
             <div class="top-actions">
                 <button id="btn-search" class="btn btn-secondary btn-sm" data-focusable>🔍 ${escapeHtml(t("globalSearch"))}</button>
+                <button id="btn-switch-source" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("switchSource"))}</button>
                 <button id="btn-lang" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("languageBtn"))}</button>
                 <button id="btn-reload" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("reloadPlaylist"))}</button>
-                <button id="btn-app-settings" class="btn btn-secondary btn-sm" data-focusable>⚙️ ${escapeHtml(t("settingsTitle"))}</button>
-                <button id="btn-settings" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("playlistSettings"))}</button>
+                ${!isKids ? `<button id="btn-app-settings" class="btn btn-secondary btn-sm" data-focusable>⚙️ ${escapeHtml(t("settingsTitle"))}</button>` : ""}
+                ${!isKids ? `<button id="btn-settings" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("playlistSettings"))}</button>` : ""}
             </div>
         </div>
         <div class="home-content">
@@ -78,13 +85,17 @@ export function renderHomeView(container, ctx) {
                         <div class="hub-card-meta">${escapeHtml(t("showsCount", { n: series.length.toLocaleString() }))}</div>
                     </div>
                 </button>
-                <button class="hub-card" id="card-setup" data-focusable>
+                ${
+                    !isKids
+                        ? `<button class="hub-card" id="card-setup" data-focusable>
                     <div class="hub-card-icon">⚙️</div>
                     <div>
                         <div class="hub-card-title">${escapeHtml(t("setupQr"))}</div>
                         <div class="hub-card-meta">${escapeHtml(t("managePlaylists"))}</div>
                     </div>
-                </button>
+                </button>`
+                        : ""
+                }
             </div>
 
             ${
@@ -153,14 +164,20 @@ export function renderHomeView(container, ctx) {
     container.querySelector("#card-live").addEventListener("click", () => ctx.navigate("live"));
     container.querySelector("#card-vod").addEventListener("click", () => ctx.navigate("vod"));
     container.querySelector("#card-series").addEventListener("click", () => ctx.navigate("series"));
-    container.querySelector("#card-setup").addEventListener("click", () => ctx.navigate("welcome"));
-    container.querySelector("#btn-app-settings").addEventListener("click", () => ctx.navigate("settings"));
-    container.querySelector("#btn-settings").addEventListener("click", () => {
-        requireCurrentPin(ctx, () => ctx.navigate("setup"), null, {
-            title: t("playlistSettings"),
-            prompt: t("enterPinForSettings")
+    container.querySelector("#btn-switch-source").addEventListener("click", () => openSourcesModal(ctx));
+    const cardSetup = container.querySelector("#card-setup");
+    if (cardSetup) cardSetup.addEventListener("click", () => openSourcesModal(ctx));
+    const appSetBtn = container.querySelector("#btn-app-settings");
+    if (appSetBtn) appSetBtn.addEventListener("click", () => ctx.navigate("settings"));
+    const setBtn = container.querySelector("#btn-settings");
+    if (setBtn) {
+        setBtn.addEventListener("click", () => {
+            requireCurrentPin(ctx, () => ctx.navigate("setup"), null, {
+                title: t("playlistSettings"),
+                prompt: t("enterPinForSettings")
+            });
         });
-    });
+    }
 
     container.querySelector("#btn-reload").addEventListener("click", async () => {
         ctx.showToast(t("refreshing"));
