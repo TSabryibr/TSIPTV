@@ -168,7 +168,7 @@ export class QrPairingSession {
         this.onPayload = onPayload;
         this.onProgress = onProgress;
         this.ttlMs = ttlMs;
-        this.fetchImpl = fetchImpl;
+        this.fetchImpl = fetchImpl || ((...args) => fetch(...args));
         this.expiresAt = Date.now() + ttlMs;
         this.timer = null;
         this.abortController = null;
@@ -211,7 +211,8 @@ export class QrPairingSession {
                     : null;
                 let raw = "";
                 try {
-                    const res = await this.fetchImpl(`https://ppng.io/${encodeURIComponent(this.topic)}`, {
+                    const doFetch = this.fetchImpl;
+                    const res = await doFetch(`https://ppng.io/${encodeURIComponent(this.topic)}`, {
                         signal: controller ? controller.signal : undefined
                     });
                     if (!res.ok) {
