@@ -1,4 +1,4 @@
-import { getResumeList, isCategoryLocked } from "../api/playlist-store.js";
+import { getRecentChannelIds, getResumeList, isCategoryLocked } from "../api/playlist-store.js";
 import { loadXtreamSeriesInfo } from "../api/xtream.js";
 import { t } from "../i18n.js";
 import { escapeHtml } from "../utils/html.js";
@@ -30,6 +30,11 @@ export function renderHomeView(container, ctx) {
             return true;
         })
         .slice(0, 5);
+
+    const recentLiveChannels = getRecentChannelIds()
+        .map((id) => channels.find((c) => c.id === id))
+        .filter((c) => c && !isCategoryLocked(c.categoryId))
+        .slice(0, 6);
 
     const cfg = ctx.store.config;
     const profileLabel =
@@ -102,6 +107,27 @@ export function renderHomeView(container, ctx) {
                                 </button>
                             `;
                             })
+                            .join("")}
+                    </div>
+                </div>
+            `
+                    : ""
+            }
+            ${
+                recentLiveChannels.length > 0
+                    ? `
+                <div>
+                    <h2 class="section-title">${escapeHtml(t("recentChannels"))}</h2>
+                    <div class="poster-grid" style="grid-template-columns:repeat(6,1fr);">
+                        ${recentLiveChannels
+                            .map(
+                                (ch, idx) => `
+                            <button class="channel-row" data-home-recent="${idx}" data-focusable>
+                                <img class="channel-logo" src="${escapeHtml(ch.logo || "")}" alt="" onerror="this.style.visibility='hidden'" />
+                                <span class="channel-name">${escapeHtml(ch.name)}</span>
+                            </button>
+                        `
+                            )
                             .join("")}
                     </div>
                 </div>
@@ -190,6 +216,26 @@ export function renderHomeView(container, ctx) {
                 categoryId: vod.categoryId || item.categoryId || null,
                 streamUrl: vod.streamUrl,
                 startPositionMs: item.positionMs || 0
+            });
+        });
+    });
+
+    container.querySelectorAll("[data-home-recent]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const ch = recentLiveChannels[Number(btn.dataset.homeRecent)];
+            if (!ch) return;
+            ctx.playMedia({
+                id: ch.id,
+                streamId: ch.streamId,
+                tvArchive: ch.tvArchive,
+                type: "live",
+                title: ch.name,
+                poster: ch.logo,
+                streamUrl: ch.streamUrl,
+                fallbackUrl: ch.fallbackUrl,
+                fallbackUrl2: ch.fallbackUrl2,
+                channelList: channels,
+                channelIndex: Math.max(0, channels.indexOf(ch))
             });
         });
     });

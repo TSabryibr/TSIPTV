@@ -6,13 +6,22 @@ export const DISPLAY_MODES = [
     "PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO"
 ];
 
+export const THEMES = ["midnight", "oled", "ocean", "crimson"];
+
 export const DEFAULT_SETTINGS = {
     autoLoadLast: false,
     displayMode: "PLAYER_DISPLAY_MODE_LETTER_BOX",
     liveFormat: "m3u8",
     bufferTimeoutSec: 10,
-    epgOffsetHours: 0
+    epgOffsetHours: 0,
+    theme: "midnight"
 };
+
+export function applyTheme(theme) {
+    if (typeof document === "undefined" || !document.documentElement) return;
+    const clean = THEMES.indexOf(theme) >= 0 ? theme : "midnight";
+    document.documentElement.setAttribute("data-theme", clean);
+}
 
 function getStorage(customStorage) {
     if (customStorage) return customStorage;

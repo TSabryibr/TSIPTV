@@ -4,6 +4,7 @@
     --bg-elevated: #1c2230;
     --bg-card: #181d27;
     --bg-glass: rgba(11, 13, 18, 0.82);
+    --app-bg-gradient: radial-gradient(circle at 80% 10%, #192033 0%, #0b0d12 55%);
 
     --text-primary: #f3f5f9;
     --text-secondary: #a4aec0;
@@ -24,4 +25,37 @@
 
     --font-sans: "SamsungOne", "Segoe UI", Roboto, Arial, sans-serif;
     --transition-fast: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="oled"] {
+    --bg-primary: #000000;
+    --bg-surface: #0a0b0e;
+    --bg-elevated: #12141a;
+    --bg-card: #0d0f14;
+    --bg-glass: rgba(0, 0, 0, 0.88);
+    --app-bg-gradient: #000000;
+    --accent: #f5b400;
+    --accent-soft: rgba(245, 180, 0, 0.16);
+}
+
+html[data-theme="ocean"] {
+    --bg-primary: #060c18;
+    --bg-surface: #0d1729;
+    --bg-elevated: #14233d;
+    --bg-card: #101d33;
+    --bg-glass: rgba(6, 12, 24, 0.84);
+    --app-bg-gradient: radial-gradient(circle at 80% 10%, #102a4c 0%, #060c18 58%);
+    --accent: #38bdf8;
+    --accent-soft: rgba(56, 189, 248, 0.18);
+}
+
+html[data-theme="crimson"] {
+    --bg-primary: #0e090b;
+    --bg-surface: #181014;
+    --bg-elevated: #24171d;
+    --bg-card: #1d1317;
+    --bg-glass: rgba(14, 9, 11, 0.86);
+    --app-bg-gradient: radial-gradient(circle at 80% 10%, #2e141c 0%, #0e090b 55%);
+    --accent: #f43f5e;
+    --accent-soft: rgba(244, 63, 94, 0.18);
 }

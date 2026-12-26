@@ -89,8 +89,24 @@ export function renderLiveView(container, ctx) {
             el.innerHTML = `<div style="color:var(--text-muted);font-size:18px;">${escapeHtml(t("noEpg"))}</div>`;
             return;
         }
+        let nowPct = 0;
+        if (epg.now && epg.now.startTimestamp && epg.now.stopTimestamp > epg.now.startTimestamp) {
+            const nowSec = Math.floor(Date.now() / 1000);
+            nowPct = Math.min(
+                100,
+                Math.max(
+                    0,
+                    Math.round(
+                        ((nowSec - epg.now.startTimestamp) /
+                            (epg.now.stopTimestamp - epg.now.startTimestamp)) *
+                            100
+                    )
+                )
+            );
+        }
         el.innerHTML = `
             ${epg.now ? `<div class="epg-row"><span class="epg-tag">${escapeHtml(t("nowPlaying"))}</span><span>${escapeHtml(epg.now.title)} <small style="color:var(--text-muted);">${escapeHtml(epg.now.start)} - ${escapeHtml(epg.now.end)}</small></span></div>` : ""}
+            ${nowPct > 0 ? `<div class="progress-bar-track" style="height:5px;border-radius:999px;overflow:hidden;"><div class="progress-bar-fill" style="width:${nowPct}%"></div></div>` : ""}
             ${epg.next ? `<div class="epg-row"><span class="epg-tag">${escapeHtml(t("nextUp"))}</span><span style="color:var(--text-secondary);">${escapeHtml(epg.next.title)} <small style="color:var(--text-muted);">${escapeHtml(epg.next.start)} - ${escapeHtml(epg.next.end)}</small></span></div>` : ""}
         `;
     }

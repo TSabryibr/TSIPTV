@@ -5,7 +5,7 @@ import {
     getParentalConfig,
     setParentalPin
 } from "../api/playlist-store.js";
-import { DISPLAY_MODES, getSettings, updateSettings } from "../api/settings-store.js";
+import { DISPLAY_MODES, THEMES, applyTheme, getSettings, updateSettings } from "../api/settings-store.js";
 import { t } from "../i18n.js";
 import { escapeHtml } from "../utils/html.js";
 import { requireCurrentPin } from "./pin-modal.js";
@@ -21,6 +21,13 @@ function displayModeLabel(mode) {
 function formatOffset(hours) {
     const n = Number(hours) || 0;
     return n > 0 ? `+${n}h` : `${n}h`;
+}
+
+function themeLabelText(theme) {
+    if (theme === "oled") return t("themeOled");
+    if (theme === "ocean") return t("themeOcean");
+    if (theme === "crimson") return t("themeCrimson");
+    return t("themeMidnight");
 }
 
 export function renderSettingsView(container, ctx) {
@@ -57,6 +64,11 @@ export function renderSettingsView(container, ctx) {
                         <button id="btn-buffer-timeout" class="channel-row" style="justify-content:space-between;" data-focusable>
                             <span>${escapeHtml(t("bufferTimeout"))}</span>
                             <span class="brand-badge">${escapeHtml(`${s.bufferTimeoutSec}s`)}</span>
+                        </button>
+
+                        <button id="btn-theme" class="channel-row" style="justify-content:space-between;" data-focusable>
+                            <span>${escapeHtml(t("themeLabel"))}</span>
+                            <span class="brand-badge">${escapeHtml(themeLabelText(s.theme))}</span>
                         </button>
                     </div>
 
@@ -123,6 +135,14 @@ export function renderSettingsView(container, ctx) {
             const next = BUFFER_OPTIONS[(idx + 1) % BUFFER_OPTIONS.length];
             updateSettings({ bufferTimeoutSec: next });
             render("#btn-buffer-timeout");
+        });
+
+        container.querySelector("#btn-theme").addEventListener("click", () => {
+            const idx = THEMES.indexOf(s.theme);
+            const next = THEMES[(idx + 1) % THEMES.length];
+            updateSettings({ theme: next });
+            applyTheme(next);
+            render("#btn-theme");
         });
 
         container.querySelector("#btn-auto-load").addEventListener("click", () => {

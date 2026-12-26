@@ -34,6 +34,7 @@ export function renderPlayerView(container, ctx, media) {
     let epgDrawerOpen = false;
     let epgListings = [];
     let epgLoading = false;
+    let liveNowNext = null;
 
     let saveInterval = null;
 
@@ -125,6 +126,7 @@ export function renderPlayerView(container, ctx, media) {
         reconnectCount = 0;
         epgDrawerOpen = false;
         epgListings = [];
+        liveNowNext = null;
         startPlayback();
     };
 
@@ -149,6 +151,7 @@ export function renderPlayerView(container, ctx, media) {
         reconnectCount = 0;
         epgDrawerOpen = false;
         epgListings = [];
+        liveNowNext = null;
         startPlayback();
     };
 
@@ -280,6 +283,25 @@ export function renderPlayerView(container, ctx, media) {
         });
 
         ctx.player.openAndPlay(currentMedia.streamUrl, currentMedia.startPositionMs || 0);
+
+        if (currentMedia.type === "live" && currentMedia.streamId && ctx.store.config && ctx.store.config.type === "xtream") {
+            const targetId = currentMedia.id;
+            loadXtreamShortEpg(ctx.store.config, currentMedia.streamId, 4)
+                .then((res) => {
+                    if (currentMedia.id !== targetId) return;
+                    liveNowNext = res;
+                    const bar = container.querySelector("#player-osd-epg");
+                    if (bar && res && (res.now || res.next)) {
+                        bar.innerHTML = [
+                            res.now ? `<span class="epg-tag">${escapeHtml(t("nowPlaying"))}</span> <span>${escapeHtml(res.now.title)}</span>` : "",
+                            res.next ? `<span class="epg-tag" style="margin-inline-start:12px;">${escapeHtml(t("nextUp"))}</span> <span style="color:var(--text-secondary);">${escapeHtml(res.next.title)}</span>` : ""
+                        ]
+                            .filter(Boolean)
+                            .join(" ");
+                    }
+                })
+                .catch(() => {});
+        }
     };
 
     const exitPlayer = () => {
@@ -336,9 +358,25 @@ export function renderPlayerView(container, ctx, media) {
         container.innerHTML = `
             <div class="player-screen ${osdVisible ? "" : "osd-hidden"}">
                 <div class="player-osd-top">
-                    <div class="player-title">
-                        ${escapeHtml(currentMedia.title)}
-                        ${isLive ? `<span class="player-badge">LIVE</span>` : ""}
+                    <div>
+                        <div class="player-title">
+                            ${escapeHtml(currentMedia.title)}
+                            ${isLive ? `<span class="player-badge">LIVE</span>` : ""}
+                        </div>
+                        ${
+                            isLive
+                                ? `<div id="player-osd-epg" style="margin-top:8px;font-size:20px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${
+                                      liveNowNext && (liveNowNext.now || liveNowNext.next)
+                                          ? [
+                                                liveNowNext.now ? `<span class="epg-tag">${escapeHtml(t("nowPlaying"))}</span> <span>${escapeHtml(liveNowNext.now.title)}</span>` : "",
+                                                liveNowNext.next ? `<span class="epg-tag" style="margin-inline-start:12px;">${escapeHtml(t("nextUp"))}</span> <span style="color:var(--text-secondary);">${escapeHtml(liveNowNext.next.title)}</span>` : ""
+                                            ]
+                                                .filter(Boolean)
+                                                .join(" ")
+                                          : ""
+                                  }</div>`
+                                : ""
+                        }
                     </div>
                     <button id="btn-player-back" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("back"))}</button>
                 </div>

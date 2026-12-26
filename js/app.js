@@ -1,5 +1,5 @@
 import { PlaylistStore, getActiveProfileId, getPlaylistConfig, savePlaylistConfig } from "./api/playlist-store.js";
-import { getSettings } from "./api/settings-store.js";
+import { applyTheme, getSettings } from "./api/settings-store.js";
 import { applyDocumentDirection, getLanguage, setLanguage, t } from "./i18n.js";
 import { FocusManager } from "./nav/focus-manager.js";
 import { AvPlayAdapter } from "./player/avplay-adapter.js";
@@ -372,6 +372,7 @@ class App {
     }
 
     async start() {
+        applyTheme(getSettings().theme);
         applyDocumentDirection();
         registerTizenKeys();
         this.bindEvents();

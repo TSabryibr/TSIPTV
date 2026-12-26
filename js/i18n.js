@@ -148,7 +148,12 @@ const DICT = {
         aboutPrivacy: "TSIPTV v0.2.1 — Bring-Your-Own-Playlist player. No media is hosted. Credentials stay local on your TV; QR pairing uses end-to-end AES-GCM encryption.",
         enabled: "On",
         disabled: "Off",
-        aspectRatio: "Aspect Ratio"
+        aspectRatio: "Aspect Ratio",
+        themeLabel: "App Theme",
+        themeMidnight: "Midnight Gold",
+        themeOled: "True Black OLED",
+        themeOcean: "Deep Ocean",
+        themeCrimson: "Crimson Cinema"
     },
     ar: {
         appName: "TSIPTV",
@@ -297,7 +302,12 @@ const DICT = {
         aboutPrivacy: "TSIPTV v0.2.1 — مشغل لقوائمك الخاصة. لا يستضيف أي محتوى. تبقى بياناتك محلياً على التلفاز؛ الاقتران عبر QR مشفر بـ AES-GCM.",
         enabled: "مفعّل",
         disabled: "معطّل",
-        aspectRatio: "الأبعاد"
+        aspectRatio: "الأبعاد",
+        themeLabel: "مظهر التطبيق",
+        themeMidnight: "الذهبي الليلي",
+        themeOled: "أسود OLED",
+        themeOcean: "أزرق المحيط",
+        themeCrimson: "أحمر السينما"
     }
 };
 
