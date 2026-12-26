@@ -87,6 +87,21 @@ export class AvPlayAdapter {
         try {
             avplay.open(url);
             this._applyDisplayRect();
+            try {
+                avplay.setTimeoutForBuffering(10);
+            } catch {
+                // Ignore if unsupported
+            }
+            if (/\.m3u8(\?|$)/i.test(url)) {
+                try {
+                    avplay.setStreamingProperty(
+                        "ADAPTIVE_INFO",
+                        "BITRATES=1500000~50000000|STARTBITRATE=HIGHEST|SKIPBITRATE=LOWEST"
+                    );
+                } catch {
+                    // Ignore if unsupported
+                }
+            }
 
             avplay.setListener({
                 onbufferingstart: () => {
@@ -101,6 +116,10 @@ export class AvPlayAdapter {
                     if (token !== this.playToken) return;
                     const duration = this.getDuration();
                     this.callbacks.onTimeUpdate && this.callbacks.onTimeUpdate(currentTime, duration);
+                },
+                onsubtitlechange: (duration, text) => {
+                    if (token !== this.playToken) return;
+                    this.callbacks.onSubtitle && this.callbacks.onSubtitle(text || "", duration || 0);
                 },
                 onstreamcompleted: () => {
                     if (token !== this.playToken) return;

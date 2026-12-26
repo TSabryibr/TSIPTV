@@ -4,7 +4,14 @@
     padding: 0;
 }
 
-html, body {
+html {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: transparent;
+}
+
+body {
     width: 1920px;
     height: 1080px;
     overflow: hidden;

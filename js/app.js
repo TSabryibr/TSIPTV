@@ -1,5 +1,5 @@
 import { PlaylistStore, getActiveProfileId, getPlaylistConfig, savePlaylistConfig } from "./api/playlist-store.js";
-import { applyDocumentDirection, getLanguage, setLanguage } from "./i18n.js";
+import { applyDocumentDirection, getLanguage, setLanguage, t } from "./i18n.js";
 import { FocusManager } from "./nav/focus-manager.js";
 import { AvPlayAdapter } from "./player/avplay-adapter.js";
 import { renderSetupView } from "./views/setup.js";
@@ -19,7 +19,17 @@ const TIZEN_KEYS = [
     "MediaFastForward",
     "MediaRewind",
     "ChannelUp",
-    "ChannelDown"
+    "ChannelDown",
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9"
 ];
 
 function registerTizenKeys() {
@@ -159,10 +169,10 @@ class App {
             backdrop.setAttribute("data-focus-scope", "true");
             backdrop.innerHTML = `
                 <div class="modal-card" style="width:540px;flex-direction:column;gap:22px;">
-                    <h2 style="font-size:32px;font-weight:700;">Exit TSIPTV?</h2>
+                    <h2 style="font-size:32px;font-weight:700;">${t("exitTitle")}</h2>
                     <div style="display:flex;gap:14px;">
-                        <button id="btn-exit-yes" class="btn btn-primary" data-focusable>Exit</button>
-                        <button id="btn-exit-no" class="btn btn-secondary" data-focusable data-autofocus="true">Cancel</button>
+                        <button id="btn-exit-yes" class="btn btn-primary" data-focusable>${t("exitConfirm")}</button>
+                        <button id="btn-exit-no" class="btn btn-secondary" data-focusable data-autofocus="true">${t("cancel")}</button>
                     </div>
                 </div>
             `;
@@ -254,22 +264,55 @@ class App {
                 }
             }
 
+            if (code === 65376) {
+                if (document.activeElement && document.activeElement.tagName === "INPUT") {
+                    e.preventDefault();
+                    document.activeElement.blur();
+                    this.focus.move("down");
+                }
+                return;
+            }
+
+            if (code === 65385) {
+                if (document.activeElement && document.activeElement.tagName === "INPUT") {
+                    e.preventDefault();
+                    document.activeElement.blur();
+                }
+                return;
+            }
+
             const isInput = document.activeElement && document.activeElement.tagName === "INPUT";
+            if (!isInput && ((code >= 48 && code <= 57) || /^[0-9]$/.test(key))) {
+                const digit = /^[0-9]$/.test(key) ? key : String(code - 48);
+                if (this.currentView === "player" && this.playerController) {
+                    e.preventDefault();
+                    this.playerController.onRemoteKey(`digit:${digit}`);
+                    return;
+                }
+                if (this.currentView === "live" && typeof this.onLiveDigit === "function") {
+                    e.preventDefault();
+                    this.onLiveDigit(digit);
+                    return;
+                }
+            }
+
             if (key === "ArrowLeft") {
-                if (isInput && document.activeElement.selectionStart > 0) return;
+                if (isInput) return;
                 e.preventDefault();
                 this.focus.move("left");
             } else if (key === "ArrowRight") {
-                if (isInput && document.activeElement.selectionEnd < document.activeElement.value.length) return;
+                if (isInput) return;
                 e.preventDefault();
                 this.focus.move("right");
             } else if (key === "ArrowUp") {
+                if (isInput) document.activeElement.blur();
                 e.preventDefault();
                 this.focus.move("up");
             } else if (key === "ArrowDown") {
+                if (isInput) document.activeElement.blur();
                 e.preventDefault();
                 this.focus.move("down");
-            } else if (key === "Enter" || code === 13 || code === 65376) {
+            } else if (key === "Enter" || code === 13) {
                 if (isInput) {
                     e.preventDefault();
                     document.activeElement.blur();

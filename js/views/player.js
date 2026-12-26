@@ -1,4 +1,5 @@
 import { getRecentChannelIds, isCategoryLocked, recordRecentChannel, saveResumeProgress } from "../api/playlist-store.js";
+import { buildCatchupStreamUrl, loadXtreamShortEpg } from "../api/xtream.js";
 import { t } from "../i18n.js";
 import { escapeHtml } from "../utils/html.js";
 
@@ -24,6 +25,15 @@ export function renderPlayerView(container, ctx, media) {
     let audioIdx = 0;
     let subtitleIdx = 0;
     let fallbackStep = 0;
+    let reconnectCount = 0;
+    let reconnectTimer = null;
+    let subtitleTimer = null;
+    let subtitleText = "";
+    let digitBuffer = "";
+    let digitTimer = null;
+    let epgDrawerOpen = false;
+    let epgListings = [];
+    let epgLoading = false;
 
     let saveInterval = null;
 
@@ -102,6 +112,8 @@ export function renderPlayerView(container, ctx, media) {
         currentMedia = {
             ...currentMedia,
             id: nextCh.id,
+            streamId: nextCh.streamId,
+            tvArchive: nextCh.tvArchive,
             title: nextCh.name,
             poster: nextCh.logo,
             streamUrl: nextCh.streamUrl,
@@ -110,11 +122,83 @@ export function renderPlayerView(container, ctx, media) {
             channelIndex: nextIdx
         };
         fallbackStep = 0;
+        reconnectCount = 0;
+        epgDrawerOpen = false;
+        epgListings = [];
         startPlayback();
     };
 
+    const jumpToChannelNumber = (num) => {
+        if (currentMedia.type !== "live" || !Array.isArray(currentMedia.channelList)) return;
+        const list = currentMedia.channelList.filter((ch) => !isCategoryLocked(ch.categoryId));
+        if (num < 1 || num > list.length) return;
+        const nextCh = list[num - 1];
+        currentMedia = {
+            ...currentMedia,
+            id: nextCh.id,
+            streamId: nextCh.streamId,
+            tvArchive: nextCh.tvArchive,
+            title: nextCh.name,
+            poster: nextCh.logo,
+            streamUrl: nextCh.streamUrl,
+            fallbackUrl: nextCh.fallbackUrl,
+            fallbackUrl2: nextCh.fallbackUrl2,
+            channelIndex: num - 1
+        };
+        fallbackStep = 0;
+        reconnectCount = 0;
+        epgDrawerOpen = false;
+        epgListings = [];
+        startPlayback();
+    };
+
+    const handleDigit = (digit) => {
+        if (currentMedia.type !== "live") return;
+        digitBuffer = (digitBuffer + digit).slice(0, 4);
+        const digitEl = container.querySelector("#player-digit-osd");
+        if (digitEl) {
+            digitEl.textContent = `CH ${digitBuffer}`;
+            digitEl.style.display = "block";
+        }
+        if (digitTimer) clearTimeout(digitTimer);
+        digitTimer = setTimeout(() => {
+            const num = Number(digitBuffer);
+            digitBuffer = "";
+            if (digitEl) digitEl.style.display = "none";
+            jumpToChannelNumber(num);
+        }, 1400);
+    };
+
+    const openEpgGuide = async () => {
+        if (currentMedia.type !== "live") return;
+        epgDrawerOpen = !epgDrawerOpen;
+        if (!epgDrawerOpen) {
+            render();
+            return;
+        }
+        epgLoading = true;
+        render();
+        if (ctx.store.config && ctx.store.config.type === "xtream" && currentMedia.streamId) {
+            try {
+                const res = await loadXtreamShortEpg(ctx.store.config, currentMedia.streamId, 20);
+                epgListings = res.listings || [];
+            } catch {
+                epgListings = [];
+            }
+        } else {
+            epgListings = [];
+        }
+        epgLoading = false;
+        render();
+    };
+
     const startPlayback = () => {
+        if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }
         errorMessage = "";
+        subtitleText = "";
         isBuffering = true;
         if (currentMedia.type === "live" && currentMedia.id) {
             recordRecentChannel(currentMedia.id);
@@ -129,6 +213,7 @@ export function renderPlayerView(container, ctx, media) {
             },
             onReady: (dur) => {
                 isBuffering = false;
+                reconnectCount = 0;
                 durationMs = dur || 0;
                 updateStatusOverlay();
                 updateSeekUi();
@@ -138,9 +223,23 @@ export function renderPlayerView(container, ctx, media) {
                     isBuffering = false;
                     updateStatusOverlay();
                 }
+                reconnectCount = 0;
                 currentTimeMs = cur || 0;
                 durationMs = dur || durationMs;
                 updateSeekUi();
+            },
+            onSubtitle: (text, durMs) => {
+                subtitleText = String(text || "").replace(/<[^>]+>/g, "").trim();
+                const subEl = container.querySelector("#player-subtitle");
+                if (subEl) subEl.textContent = subtitleText;
+                if (subtitleTimer) clearTimeout(subtitleTimer);
+                if (subtitleText && durMs > 0) {
+                    subtitleTimer = setTimeout(() => {
+                        subtitleText = "";
+                        const el = container.querySelector("#player-subtitle");
+                        if (el) el.textContent = "";
+                    }, durMs);
+                }
             },
             onEnded: () => {
                 if (currentMedia.type !== "live") {
@@ -160,8 +259,22 @@ export function renderPlayerView(container, ctx, media) {
                     ctx.player.openAndPlay(currentMedia.fallbackUrl2, 0);
                     return;
                 }
+                if (reconnectCount < 2) {
+                    reconnectCount += 1;
+                    fallbackStep = 0;
+                    isBuffering = true;
+                    const el = container.querySelector("#player-status");
+                    if (el) {
+                        el.style.display = "block";
+                        el.innerHTML = `<div style="font-size:26px;font-weight:700;">${escapeHtml(t("reconnecting", { n: reconnectCount }))}</div>`;
+                    }
+                    reconnectTimer = setTimeout(() => {
+                        ctx.player.openAndPlay(currentMedia.streamUrl, currentMedia.type === "live" ? 0 : currentTimeMs);
+                    }, 2000);
+                    return;
+                }
                 isBuffering = false;
-                errorMessage = msg || "Unable to play stream";
+                errorMessage = msg || t("unableToPlay");
                 render();
             }
         });
@@ -174,6 +287,9 @@ export function renderPlayerView(container, ctx, media) {
             clearInterval(saveInterval);
             saveInterval = null;
         }
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        if (subtitleTimer) clearTimeout(subtitleTimer);
+        if (digitTimer) clearTimeout(digitTimer);
         persistProgress();
         if (osdTimer) clearTimeout(osdTimer);
         ctx.player.close();
@@ -241,6 +357,41 @@ export function renderPlayerView(container, ctx, media) {
                     }
                 </div>
 
+                <div id="player-digit-osd" class="player-digit-osd" style="display:${digitBuffer ? "block" : "none"};">${digitBuffer ? `CH ${escapeHtml(digitBuffer)}` : ""}</div>
+                <div id="player-subtitle" class="player-subtitle-overlay">${escapeHtml(subtitleText)}</div>
+                ${
+                    epgDrawerOpen
+                        ? `
+                    <div id="player-epg-drawer" class="player-epg-drawer">
+                        <div style="display:flex;justify-content:space-between;align-items:center;">
+                            <h3 style="font-size:26px;font-weight:700;">${escapeHtml(t("epgGuide"))}</h3>
+                            <button id="btn-close-epg" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("close"))}</button>
+                        </div>
+                        ${
+                            epgLoading
+                                ? `<div style="color:var(--text-secondary);">${escapeHtml(t("loadingInfo"))}</div>`
+                                : epgListings.length === 0
+                                  ? `<div style="color:var(--text-muted);">${escapeHtml(t("noEpg"))}</div>`
+                                  : epgListings
+                                        .map((item, idx) => {
+                                            const canCatchup = Boolean(item.hasArchive && currentMedia.tvArchive && item.startTimestamp && item.stopTimestamp);
+                                            return `
+                                            <button class="channel-row" style="justify-content:space-between;text-align:left;" data-epg-idx="${idx}" data-focusable>
+                                                <div style="display:flex;flex-direction:column;gap:4px;overflow:hidden;">
+                                                    <span class="channel-name">${escapeHtml(item.title)}</span>
+                                                    <small style="color:var(--text-muted);">${escapeHtml(item.start)} - ${escapeHtml(item.end)}</small>
+                                                </div>
+                                                ${canCatchup ? `<span class="epg-tag">${escapeHtml(t("catchupTag"))}</span>` : item.nowPlaying ? `<span class="epg-tag">${escapeHtml(t("nowPlaying"))}</span>` : ""}
+                                            </button>
+                                        `;
+                                        })
+                                        .join("")
+                        }
+                    </div>
+                `
+                        : ""
+                }
+
                 <div class="player-osd-bottom">
                     ${
                         !isLive
@@ -260,6 +411,7 @@ export function renderPlayerView(container, ctx, media) {
                         ${hasNextEpisode() ? `<button id="btn-next-ep" class="btn btn-secondary" data-focusable>${escapeHtml(t("nextEpisode"))}</button>` : ""}
                         ${isLive ? `<button id="btn-ch-prev" class="btn btn-secondary" data-focusable>${escapeHtml(t("prevChannel"))}</button>` : ""}
                         ${isLive ? `<button id="btn-ch-next" class="btn btn-secondary" data-focusable>${escapeHtml(t("nextChannel"))}</button>` : ""}
+                        ${isLive ? `<button id="btn-epg-guide" class="btn btn-secondary" data-focusable>${escapeHtml(t("epgGuide"))}</button>` : ""}
                         <button id="btn-audio" class="btn btn-secondary" data-focusable>${escapeHtml(t("audioTrack"))}</button>
                         <button id="btn-sub" class="btn btn-secondary" data-focusable>${escapeHtml(t("subtitles"))}</button>
                     </div>
@@ -300,12 +452,42 @@ export function renderPlayerView(container, ctx, media) {
         if (prevBtn) prevBtn.addEventListener("click", () => switchLiveChannel(-1));
         const nextBtn = container.querySelector("#btn-ch-next");
         if (nextBtn) nextBtn.addEventListener("click", () => switchLiveChannel(1));
+        const epgBtn = container.querySelector("#btn-epg-guide");
+        if (epgBtn) epgBtn.addEventListener("click", openEpgGuide);
+        const closeEpgBtn = container.querySelector("#btn-close-epg");
+        if (closeEpgBtn) closeEpgBtn.addEventListener("click", () => { epgDrawerOpen = false; render(); });
+
+        container.querySelectorAll("[data-epg-idx]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const item = epgListings[Number(btn.dataset.epgIdx)];
+                if (!item || !item.hasArchive || !currentMedia.tvArchive || !ctx.store.config) return;
+                const catchupUrl = buildCatchupStreamUrl(
+                    ctx.store.config,
+                    currentMedia.streamId,
+                    item.startTimestamp,
+                    item.stopTimestamp
+                );
+                epgDrawerOpen = false;
+                currentMedia = {
+                    ...currentMedia,
+                    type: "vod",
+                    title: `${currentMedia.title} • ${item.title}`,
+                    streamUrl: catchupUrl,
+                    fallbackUrl: "",
+                    fallbackUrl2: "",
+                    startPositionMs: 0
+                };
+                fallbackStep = 0;
+                reconnectCount = 0;
+                startPlayback();
+            });
+        });
 
         container.querySelector("#btn-audio").addEventListener("click", () => {
             showOsd();
             const tracks = ctx.player.getTracks("AUDIO");
             if (tracks.length === 0) {
-                ctx.showToast("No alternate audio tracks");
+                ctx.showToast(t("noAudioTracks"));
                 return;
             }
             audioIdx = (audioIdx + 1) % tracks.length;
@@ -317,7 +499,7 @@ export function renderPlayerView(container, ctx, media) {
             showOsd();
             const tracks = ctx.player.getTracks("TEXT");
             if (tracks.length === 0) {
-                ctx.showToast("No subtitle tracks");
+                ctx.showToast(t("noSubtitleTracks"));
                 return;
             }
             subtitleIdx = (subtitleIdx + 1) % tracks.length;
@@ -376,14 +558,18 @@ export function renderPlayerView(container, ctx, media) {
             else if (action === "rw") ctx.player.seekBy(-15000);
             else if (action === "chUp") switchLiveChannel(-1);
             else if (action === "chDown") switchLiveChannel(1);
+            else if (action && action.indexOf("digit:") === 0) handleDigit(action.slice(6));
         },
         cleanup() {
             if (saveInterval) {
                 clearInterval(saveInterval);
                 saveInterval = null;
             }
+            if (reconnectTimer) clearTimeout(reconnectTimer);
+            if (subtitleTimer) clearTimeout(subtitleTimer);
+            if (digitTimer) clearTimeout(digitTimer);
             if (osdTimer) clearTimeout(osdTimer);
-            persistProgress();
+            // persistProgress() is already called via the 5-second interval and in exitPlayer/onEnded
             ctx.player.close();
             document.body.classList.remove("player-active");
         }

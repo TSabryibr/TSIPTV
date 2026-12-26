@@ -30,7 +30,7 @@ export function renderSearchView(container, ctx) {
             .slice(0, MAX_RESULTS_PER_GROUP);
 
         if (chMatches.length === 0 && vodMatches.length === 0 && serMatches.length === 0) {
-            resultsEl.innerHTML = `<div style="color:var(--text-secondary);font-size:24px;">No results for "${escapeHtml(query)}"</div>`;
+            resultsEl.innerHTML = `<div style="color:var(--text-secondary);font-size:24px;">${escapeHtml(t("noResultsFor", { q: query }))}</div>`;
             return;
         }
 
@@ -110,6 +110,7 @@ export function renderSearchView(container, ctx) {
                     poster: ch.logo,
                     streamUrl: ch.streamUrl,
                     fallbackUrl: ch.fallbackUrl,
+                    fallbackUrl2: ch.fallbackUrl2,
                     channelList: chMatches,
                     channelIndex: chMatches.indexOf(ch)
                 });
@@ -159,7 +160,7 @@ export function renderSearchView(container, ctx) {
                         });
                     }
                 } catch {
-                    ctx.showToast("Failed to load series");
+                    ctx.showToast(t("failedToLoadSeries"));
                 }
             });
         });

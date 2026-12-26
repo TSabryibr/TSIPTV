@@ -153,7 +153,7 @@ export class PairingAccumulator {
  */
 export class QrPairingSession {
     constructor(onPayload, onProgress = null, ttlMs = PAIRING_TTL_MS) {
-        const { code, topic } = generateHighEntropyTopic(8);
+        const { code, topic } = generateHighEntropyTopic(16);
         this.code = code;
         this.topic = topic;
         this.keyBytes = new Uint8Array(32);

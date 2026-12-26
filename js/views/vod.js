@@ -137,6 +137,11 @@ export function renderVodView(container, ctx) {
                 const metaEl = backdrop.querySelector("#modal-meta");
                 const plotEl = backdrop.querySelector("#modal-plot");
                 const creditsEl = backdrop.querySelector("#modal-credits");
+                const posterEl = backdrop.querySelector("#modal-poster");
+                if (posterEl && info.cover) {
+                    posterEl.src = info.cover;
+                    posterEl.style.visibility = "visible";
+                }
                 if (metaEl) {
                     metaEl.textContent = [
                         info.releaseDate || movie.year,

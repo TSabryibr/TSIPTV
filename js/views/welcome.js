@@ -25,7 +25,7 @@ export function renderWelcomeView(container, ctx) {
                     <div class="modal-card" style="width:640px;flex-direction:column;gap:20px;">
                         <h2 style="font-size:32px;font-weight:700;">${escapeHtml(t("deleteProfile"))}?</h2>
                         <p style="color:var(--text-secondary);font-size:22px;">
-                            Delete "${escapeHtml(profile.name)}" and its favorites/watch history?
+                            ${escapeHtml(t("deleteConfirmPrompt", { name: profile.name }))}
                         </p>
                         <div style="display:flex;gap:14px;">
                             <button id="btn-del-yes" class="btn btn-primary" style="background:var(--danger);color:#fff;" data-focusable>${escapeHtml(t("deleteProfile"))}</button>
@@ -50,7 +50,8 @@ export function renderWelcomeView(container, ctx) {
                 document.body.appendChild(backdrop);
                 ctx.focus.pushScope(backdrop);
             },
-            profile.id
+            profile.id,
+            { title: t("deleteProfile"), prompt: t("enterPinForDelete") }
         );
     }
 
@@ -61,9 +62,11 @@ export function renderWelcomeView(container, ctx) {
         render();
 
         try {
-            setActiveProfileId(profile.id);
+            // Validate/load first; only set active profile on success
             const cached = await ctx.store.loadCached(profile);
             if (cached) {
+                setActiveProfileId(profile.id);
+                ctx.store.config = profile;
                 ctx.navigate("home");
                 const openedId = profile.id;
                 const bgStore = new PlaylistStore();
@@ -73,20 +76,24 @@ export function renderWelcomeView(container, ctx) {
                         if (getActiveProfileId() !== openedId) return;
                         ctx.store.data = fresh;
                         ctx.store.config = profile;
+                        if (ctx.currentView === "home") {
+                            ctx.navigate("home");
+                        }
                     })
                     .catch(() => {
                         if (getActiveProfileId() === openedId) {
-                            ctx.showToast("Using cached playlist (offline)");
+                            ctx.showToast(t("offlineCached"));
                         }
                     });
                 return;
             }
             await ctx.store.loadFromConfig(profile);
+            setActiveProfileId(profile.id);
             ctx.store.config = profile;
             ctx.navigate("home");
         } catch (err) {
             loadingId = null;
-            errorMsg = err.message || "Failed to load playlist";
+            errorMsg = err.message || t("failedToLoadPlaylist");
             render();
         }
     }
@@ -123,7 +130,7 @@ export function renderWelcomeView(container, ctx) {
                             <div class="panel" style="width:360px;padding:28px;gap:18px;text-align:left;${isActive ? "border-color:var(--accent);" : ""}">
                                 <div style="display:flex;justify-content:space-between;align-items:center;">
                                     <span class="brand-badge">${escapeHtml(p.type.toUpperCase())}</span>
-                                    ${isActive ? `<span style="color:var(--accent);font-size:16px;font-weight:700;">ACTIVE</span>` : ""}
+                                    ${isActive ? `<span style="color:var(--accent);font-size:16px;font-weight:700;">${escapeHtml(t("activeBadge"))}</span>` : ""}
                                 </div>
                                 <div style="font-size:26px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
                                     ${escapeHtml(p.name)}
@@ -145,6 +152,12 @@ export function renderWelcomeView(container, ctx) {
                         <div style="font-size:44px;color:var(--accent);margin-bottom:8px;">+</div>
                         <div class="hub-card-title" style="font-size:26px;">${escapeHtml(t("addNewPlaylist"))}</div>
                     </button>
+
+                    <button id="btn-try-demo" class="hub-card" style="width:360px;min-height:210px;align-items:center;justify-content:center;text-align:center;" data-focusable>
+                        <div style="font-size:40px;margin-bottom:8px;">▶</div>
+                        <div class="hub-card-title" style="font-size:26px;">${escapeHtml(t("tryDemo"))}</div>
+                        <div class="hub-card-meta">${escapeHtml(t("demoSubtitle"))}</div>
+                    </button>
                 </div>
             </div>
         `;
@@ -156,6 +169,20 @@ export function renderWelcomeView(container, ctx) {
 
         container.querySelector("#btn-add-playlist").addEventListener("click", () => {
             ctx.navigate("setup", { createNew: true });
+        });
+
+        container.querySelector("#btn-try-demo").addEventListener("click", async () => {
+            try {
+                await ctx.connectPlaylist({
+                    id: "demo-fta-profile",
+                    type: "demo",
+                    name: "Free Demo"
+                });
+                ctx.navigate("home");
+            } catch (err) {
+                errorMsg = err.message || "Failed to load demo";
+                render();
+            }
         });
 
         container.querySelectorAll("[data-open-idx]").forEach((btn) => {

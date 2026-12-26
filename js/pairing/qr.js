@@ -1,4 +1,4 @@
-// Lightweight QR Code SVG generator (Versions 1-6, Byte mode, EC Level L)
+// Lightweight QR Code SVG generator (Versions 1-10, Byte mode, EC Level L)
 const GF_EXP = new Uint8Array(512);
 const GF_LOG = new Uint8Array(256);
 (() => {
@@ -45,14 +45,19 @@ function rsEncode(data, ecCount) {
     return res.slice(data.length);
 }
 
-// Version specs for EC Level L: [version, size, dataCodewords, ecCodewords, alignmentCenters]
+// ISO/IEC 18004 EC Level L specs:
+// [version, size, totalDataCodewords, blockGroups ([count, dataLen, ecLen]), alignmentCenters, versionInfo]
 const VERSIONS = [
-    [1, 21, 19, 7, []],
-    [2, 25, 34, 10, [6, 18]],
-    [3, 29, 55, 15, [6, 22]],
-    [4, 33, 80, 20, [6, 26]],
-    [5, 37, 108, 26, [6, 30]],
-    [6, 41, 136, 36, [6, 34]]
+    [1, 21, 19, [[1, 19, 7]], [], 0],
+    [2, 25, 34, [[1, 34, 10]], [6, 18], 0],
+    [3, 29, 55, [[1, 55, 15]], [6, 22], 0],
+    [4, 33, 80, [[1, 80, 20]], [6, 26], 0],
+    [5, 37, 108, [[1, 108, 26]], [6, 30], 0],
+    [6, 41, 136, [[2, 68, 18]], [6, 34], 0],
+    [7, 45, 156, [[2, 78, 20]], [6, 22, 38], 0x07c94],
+    [8, 49, 194, [[2, 97, 24]], [6, 24, 42], 0x085bc],
+    [9, 53, 232, [[2, 116, 30]], [6, 26, 46], 0x09a99],
+    [10, 57, 274, [[2, 68, 18], [2, 69, 18]], [6, 28, 50], 0x0a4d3]
 ];
 
 // Format info for EC Level L (01) and mask 0..7 (precomputed BCH(15,5) ^ 0x5412)
@@ -87,10 +92,45 @@ function placeAlignment(m, r, c) {
     }
 }
 
+function interleaveBlocks(data, blockGroups) {
+    const dataBlocks = [];
+    const ecBlocks = [];
+    let offset = 0;
+
+    for (const [count, dataLen, ecLen] of blockGroups) {
+        for (let i = 0; i < count; i++) {
+            const slice = data.slice(offset, offset + dataLen);
+            offset += dataLen;
+            dataBlocks.push(slice);
+            ecBlocks.push(rsEncode(slice, ecLen));
+        }
+    }
+
+    const maxDataLen = Math.max(...dataBlocks.map((b) => b.length));
+    const maxEcLen = Math.max(...ecBlocks.map((b) => b.length));
+    const codewords = [];
+
+    for (let i = 0; i < maxDataLen; i++) {
+        for (const blk of dataBlocks) {
+            if (i < blk.length) codewords.push(blk[i]);
+        }
+    }
+    for (let i = 0; i < maxEcLen; i++) {
+        for (const blk of ecBlocks) {
+            if (i < blk.length) codewords.push(blk[i]);
+        }
+    }
+    return codewords;
+}
+
 export function renderQrSvg(text, pixelSize = 240) {
     const bytes = new TextEncoder().encode(text);
-    const spec = VERSIONS.find((v) => bytes.length + 3 <= v[2]) || VERSIONS[VERSIONS.length - 1];
-    const [version, size, dataCap, ecCount, align] = spec;
+    const spec =
+        VERSIONS.find((v) => {
+            const overhead = v[0] >= 10 ? 3 : 2;
+            return bytes.length + overhead <= v[2];
+        }) || VERSIONS[VERSIONS.length - 1];
+    const [version, size, dataCap, blockGroups, align, versionInfo] = spec;
 
     // Build bit buffer (Byte mode: 0100)
     const bits = [];
@@ -98,7 +138,7 @@ export function renderQrSvg(text, pixelSize = 240) {
         for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
     };
     pushBits(0b0100, 4);
-    pushBits(bytes.length, 8);
+    pushBits(bytes.length, version >= 10 ? 16 : 8);
     for (const b of bytes) pushBits(b, 8);
     for (let i = 0; i < 4 && bits.length < dataCap * 8; i++) bits.push(0);
     while (bits.length % 8 !== 0) bits.push(0);
@@ -112,21 +152,7 @@ export function renderQrSvg(text, pixelSize = 240) {
     const pads = [0xec, 0x11];
     for (let i = 0; data.length < dataCap; i++) data.push(pads[i % 2]);
 
-    let codewords;
-    if (version <= 5) {
-        const ec = rsEncode(data, ecCount);
-        codewords = [...data, ...ec];
-    } else {
-        // Version 6-L uses 2 blocks of 68 data + 18 EC
-        const b1 = data.slice(0, 68);
-        const b2 = data.slice(68, 136);
-        const ec1 = rsEncode(b1, 18);
-        const ec2 = rsEncode(b2, 18);
-        codewords = [];
-        for (let i = 0; i < 68; i++) codewords.push(b1[i], b2[i]);
-        for (let i = 0; i < 18; i++) codewords.push(ec1[i], ec2[i]);
-    }
-
+    const codewords = interleaveBlocks(data, blockGroups);
     const allBits = [];
     for (const cw of codewords) {
         for (let i = 7; i >= 0; i--) allBits.push((cw >> i) & 1);
@@ -159,6 +185,17 @@ export function renderQrSvg(text, pixelSize = 240) {
     for (let i = 0; i < 8; i++) {
         if (m[8][size - 1 - i] === -1) m[8][size - 1 - i] = 0;
         if (m[size - 1 - i][8] === -1) m[size - 1 - i][8] = 0;
+    }
+
+    // Place version info for Versions 7+
+    if (version >= 7 && versionInfo) {
+        for (let i = 0; i < 18; i++) {
+            const bit = (versionInfo >> i) & 1;
+            const r = Math.floor(i / 3);
+            const c = size - 11 + (i % 3);
+            m[r][c] = bit;
+            m[c][r] = bit;
+        }
     }
 
     // Place data bits with mask 0 ((r + c) % 2 === 0)

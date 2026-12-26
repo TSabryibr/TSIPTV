@@ -378,3 +378,41 @@ test("resolveStreamUrl follows redirect and aborts body download", async () => {
     assert.equal(finalUrl, "http://edge02.tv.test:8080/live/u/p/1.ts");
     assert.equal(aborted, true);
 });
+
+import { buildCatchupStreamUrl } from "../js/api/xtream.js";
+import { getDemoCatalog, getParentalConfig, PlaylistStore } from "../js/api/playlist-store.js";
+
+test("renderQrSvg scales to Version 7+ for 128-bit pairing URLs", () => {
+    const longUrl = "https://tsabryibr.github.io/TSIPTV/pairing-web/?topic=tsiptv-0123456789abcdef0123456789abcdef#key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const svg = renderQrSvg(longUrl, 254);
+    assert.ok(svg.includes('viewBox="0 0 45 45"') || svg.includes('viewBox="0 0 49 49"'), "Expected QR v7 (45x45) or v8 (49x49)");
+});
+
+test("parental PIN is stored as salted SHA-256 hash, never cleartext", () => {
+    const storage = createMemoryStorage();
+    const p1 = saveProfile({ type: "m3u", name: "Kids", m3uUrl: "http://a/1.m3u" }, storage);
+    setParentalPin("4321", storage, p1.id);
+    const cfg = getParentalConfig(storage, p1.id);
+    assert.ok(cfg.pin.startsWith("sha256:"));
+    assert.ok(!cfg.pin.includes("4321"));
+    assert.equal(verifyParentalPin("4321", storage, p1.id), true);
+    assert.equal(verifyParentalPin("0000", storage, p1.id), false);
+});
+
+test("buildCatchupStreamUrl formats Xtream timeshift URL and getDemoCatalog loads", async () => {
+    const startSec = Math.floor(Date.UTC(2026, 11, 26, 14, 30, 0) / 1000);
+    const stopSec = startSec + 3600;
+    const url = buildCatchupStreamUrl(
+        { serverUrl: "http://tv.test:8080", username: "u", password: "p" },
+        99,
+        startSec,
+        stopSec
+    );
+    assert.equal(url, "http://tv.test:8080/timeshift/u/p/60/2026-12-26:14-30/99.ts");
+
+    const store = new PlaylistStore();
+    const demo = await store.loadFromConfig({ type: "demo" });
+    assert.ok(demo.channels.length >= 2);
+    assert.ok(demo.movies.length >= 2);
+    assert.deepEqual(demo, getDemoCatalog());
+});

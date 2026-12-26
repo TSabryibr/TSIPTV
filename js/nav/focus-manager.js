@@ -50,9 +50,13 @@ export class FocusManager {
         if (this.current && this.current !== el) {
             this.current.classList.remove("is-focused");
         }
+        if (document.activeElement && document.activeElement.tagName === "INPUT" && document.activeElement !== el) {
+            document.activeElement.blur();
+        }
         this.current = el;
         el.classList.add("is-focused");
-        if (typeof el.focus === "function") {
+        // Do not auto-focus <input> during D-pad navigation so Tizen IME doesn't pop up until Enter is pressed
+        if (el.tagName !== "INPUT" && typeof el.focus === "function") {
             el.focus({ preventScroll: true });
         }
         el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });

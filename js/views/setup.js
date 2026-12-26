@@ -1,6 +1,7 @@
 import {
     getParentalConfig,
-    setParentalPin
+    setParentalPin,
+    getActiveProfileId
 } from "../api/playlist-store.js";
 import { t } from "../i18n.js";
 import { QrPairingSession } from "../pairing/qr-pairing.js";
@@ -18,7 +19,7 @@ export function renderSetupView(container, ctx, params = {}) {
 
     const pairing = new QrPairingSession(
         async (payload) => {
-            ctx.showToast("Playlist received from phone!");
+            ctx.showToast(t("playlistReceived"));
             await handleConnect(payload);
         },
         (statusText, step) => {
@@ -49,7 +50,7 @@ export function renderSetupView(container, ctx, params = {}) {
             pairing.stop();
             ctx.navigate("home");
         } catch (err) {
-            errorMsg = err.message || "Failed to load playlist";
+            errorMsg = err.message || t("failedToLoadPlaylist");
             loading = false;
             render();
         }
@@ -75,8 +76,8 @@ export function renderSetupView(container, ctx, params = {}) {
                     <p class="panel-subtitle" style="margin-bottom:18px;">${escapeHtml(t("connectSubtitle"))}</p>
 
                     <div class="tab-row" style="margin-bottom:18px;">
-                        <button class="tab-pill ${mode === "xtream" ? "is-active" : ""}" id="tab-xtream" data-focusable>${escapeHtml(t("xtreamCodes"))}</button>
-                        <button class="tab-pill ${mode === "m3u" ? "is-active" : ""}" id="tab-m3u" data-focusable>${escapeHtml(t("m3uUrlTab"))}</button>
+                        <button class="tab-pill ${mode === "xtream" ? "is-active" : ""}" id="tab-xtream" data-focusable>${escapeHtml(t("accountLogin"))}</button>
+                        <button class="tab-pill ${mode === "m3u" ? "is-active" : ""}" id="tab-m3u" data-focusable>${escapeHtml(t("playlistLink"))}</button>
                     </div>
 
                     <div class="input-group" style="margin-bottom:14px;">
@@ -118,15 +119,20 @@ export function renderSetupView(container, ctx, params = {}) {
 
                     ${
                         ctx.store.config && !isNew
-                            ? `
+                            ? (() => {
+                                  const pinProfileId = saved.id || getActiveProfileId();
+                                  const pinSet = Boolean(getParentalConfig(null, pinProfileId).pin);
+                                  return `
                         <div style="margin-top:20px;border-top:1px solid var(--border-subtle);padding-top:16px;display:flex;align-items:flex-end;gap:14px;">
                             <div class="input-group" style="margin-bottom:0;flex:1;">
-                                <label class="input-label" for="inp-parental-pin">${escapeHtml(t("parentalPin"))}</label>
+                                <label class="input-label" for="inp-parental-pin">${escapeHtml(t("parentalPin"))} <span style="color:${pinSet ? "var(--accent)" : "var(--text-muted)"};font-weight:400;">(${escapeHtml(pinSet ? t("pinIsSet") : t("pinNotSet"))})</span></label>
                                 <input id="inp-parental-pin" class="tv-input" style="padding:12px 16px;" type="password" maxlength="8" placeholder="••••" value="" data-focusable />
                             </div>
                             <button id="btn-save-pin" class="btn btn-secondary" data-focusable>${escapeHtml(t("savePin"))}</button>
+                            ${pinSet ? `<button id="btn-remove-pin" class="btn btn-secondary" data-focusable>${escapeHtml(t("removePin"))}</button>` : ""}
                         </div>
-                    `
+                    `;
+                              })()
                             : ""
                     }
                 </div>
@@ -168,11 +174,34 @@ export function renderSetupView(container, ctx, params = {}) {
         if (pinBtn) {
             pinBtn.addEventListener("click", () => {
                 const pinVal = container.querySelector("#inp-parental-pin").value.trim();
-                requireCurrentPin(ctx, () => {
-                    setParentalPin(pinVal);
-                    ctx.showToast(t("pinSaved"));
-                    render();
-                });
+                const pinProfileId = saved.id || getActiveProfileId();
+                requireCurrentPin(
+                    ctx,
+                    () => {
+                        setParentalPin(pinVal, null, pinProfileId);
+                        ctx.showToast(pinVal ? t("pinSaved") : t("pinRemoved"));
+                        render();
+                    },
+                    pinProfileId,
+                    { title: t("parentalPin"), prompt: t("enterPinForPinChange") }
+                );
+            });
+        }
+
+        const removePinBtn = container.querySelector("#btn-remove-pin");
+        if (removePinBtn) {
+            removePinBtn.addEventListener("click", () => {
+                const pinProfileId = saved.id || getActiveProfileId();
+                requireCurrentPin(
+                    ctx,
+                    () => {
+                        setParentalPin("", null, pinProfileId);
+                        ctx.showToast(t("pinRemoved"));
+                        render();
+                    },
+                    pinProfileId,
+                    { title: t("removePinTitle"), prompt: t("removePinPrompt") }
+                );
             });
         }
 

@@ -120,16 +120,19 @@ export function renderHomeView(container, ctx) {
     container.querySelector("#card-series").addEventListener("click", () => ctx.navigate("series"));
     container.querySelector("#card-setup").addEventListener("click", () => ctx.navigate("welcome"));
     container.querySelector("#btn-settings").addEventListener("click", () => {
-        requireCurrentPin(ctx, () => ctx.navigate("setup"));
+        requireCurrentPin(ctx, () => ctx.navigate("setup"), null, {
+            title: t("playlistSettings"),
+            prompt: t("enterPinForSettings")
+        });
     });
 
     container.querySelector("#btn-reload").addEventListener("click", async () => {
-        ctx.showToast("Refreshing...");
+        ctx.showToast(t("refreshing"));
         try {
             await ctx.connectPlaylist(ctx.store.config);
             renderHomeView(container, ctx);
         } catch (err) {
-            ctx.showToast(err.message || "Refresh failed");
+            ctx.showToast(err.message || t("refreshFailed"));
         }
     });
 
@@ -161,19 +164,20 @@ export function renderHomeView(container, ctx) {
                             ...episodeList[idx],
                             startPositionMs: item.positionMs || 0,
                             episodeList,
-                            episodeIndex: idx
+                            episodeIndex: idx,
+                            categoryId: item.categoryId || null
                         });
                         return;
                     }
                 } catch {
-                    ctx.showToast("Could not resolve episode stream");
+                    ctx.showToast(t("episodeResolveFailed"));
                     return;
                 }
             }
 
             const vod = ctx.store.resolveVodById(item.id);
             if (!vod) {
-                ctx.showToast("Item no longer in active playlist");
+                ctx.showToast(t("itemUnavailable"));
                 return;
             }
             ctx.playMedia({
@@ -181,6 +185,7 @@ export function renderHomeView(container, ctx) {
                 type: "vod",
                 title: vod.name,
                 poster: vod.poster,
+                categoryId: vod.categoryId || item.categoryId || null,
                 streamUrl: vod.streamUrl,
                 startPositionMs: item.positionMs || 0
             });

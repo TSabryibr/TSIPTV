@@ -13,6 +13,11 @@ export function normalizeServerUrl(serverUrl) {
     return trimmed;
 }
 
+function upgradePosterUrl(url) {
+    if (!url || typeof url !== "string") return "";
+    return url.replace(/(\/image\.tmdb\.org\/t\/p\/)(w92|w154|w185|w300|w342)(\/)/i, "$1w500$3");
+}
+
 function buildApiUrl(config, action = "", extraParams = {}) {
     const base = normalizeServerUrl(config.serverUrl);
     const params = new URLSearchParams({
@@ -63,6 +68,15 @@ export function buildVodStreamUrl(config, streamId, ext = "mp4") {
 export function buildSeriesStreamUrl(config, episodeId, ext = "mp4") {
     const base = normalizeServerUrl(config.serverUrl);
     return `${base}/series/${encodeURIComponent(config.username)}/${encodeURIComponent(config.password)}/${episodeId}.${ext}`;
+}
+
+export function buildCatchupStreamUrl(config, streamId, startTimestamp, stopTimestamp) {
+    const base = normalizeServerUrl(config.serverUrl);
+    const d = new Date(Number(startTimestamp) * 1000);
+    const pad = (n) => String(n).padStart(2, "0");
+    const startStr = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}:${pad(d.getUTCHours())}-${pad(d.getUTCMinutes())}`;
+    const durationMins = Math.max(1, Math.round((Number(stopTimestamp) - Number(startTimestamp)) / 60));
+    return `${base}/timeshift/${encodeURIComponent(config.username)}/${encodeURIComponent(config.password)}/${durationMins}/${startStr}/${streamId}.ts`;
 }
 
 /**
@@ -121,6 +135,8 @@ export async function loadXtreamPlaylist(config, fetchImpl = fetch) {
                   name: ch.name || "Channel",
                   logo: ch.stream_icon || "",
                   categoryId: String(ch.category_id || ""),
+                  tvArchive: Number(ch.tv_archive || 0) === 1,
+                  tvArchiveDuration: Number(ch.tv_archive_duration || 0),
                   streamUrl: buildLiveStreamUrl(config, ch.stream_id, "m3u8"),
                   fallbackUrl: buildLiveStreamUrl(config, ch.stream_id, "ts"),
                   fallbackUrl2: buildLiveStreamUrl(config, ch.stream_id, "")
@@ -133,7 +149,7 @@ export async function loadXtreamPlaylist(config, fetchImpl = fetch) {
                       id: `xt-vod-${m.stream_id}`,
                       streamId: m.stream_id,
                       name: m.name || "Movie",
-                      poster: m.stream_icon || "",
+                      poster: upgradePosterUrl(m.stream_icon),
                       categoryId: String(m.category_id || ""),
                       streamUrl: buildVodStreamUrl(config, m.stream_id, ext),
                       ext,
@@ -148,7 +164,7 @@ export async function loadXtreamPlaylist(config, fetchImpl = fetch) {
                   id: `xt-series-${s.series_id}`,
                   seriesId: s.series_id,
                   name: s.name || "Series",
-                  poster: s.cover || "",
+                  poster: upgradePosterUrl(s.cover),
                   categoryId: String(s.category_id || ""),
                   plot: s.plot || "",
                   rating: s.rating || "",
@@ -229,7 +245,7 @@ export async function loadXtreamVodInfo(config, vodId, fetchImpl = fetch) {
         duration: info.duration || "",
         releaseDate: info.releasedate || info.releaseDate || "",
         rating: info.rating || "",
-        cover: info.movie_image || info.cover_big || ""
+        cover: upgradePosterUrl(info.cover_big || info.movie_image || "")
     };
 }
 
@@ -253,7 +269,8 @@ function normalizeEpgListings(raw) {
             end: endStr,
             startTimestamp: startTs,
             stopTimestamp: stopTs,
-            nowPlaying: Number(item.now_playing || 0) === 1
+            nowPlaying: Number(item.now_playing || 0) === 1,
+            hasArchive: Number(item.has_archive || 0) === 1
         };
     });
 

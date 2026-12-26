@@ -128,16 +128,22 @@ export function renderLiveView(container, ctx) {
                 height: Math.round(r.height)
             };
             let triedFallback = false;
+            let triedFallback2 = false;
             document.body.classList.add("preview-active");
             ctx.player.setCallbacks({
                 onError: () => {
                     if (!triedFallback && ch.fallbackUrl) {
                         triedFallback = true;
                         ctx.player.openAndPlay(ch.fallbackUrl, 0, rect);
-                    } else {
-                        ctx.player.close();
-                        document.body.classList.remove("preview-active");
+                        return;
                     }
+                    if (!triedFallback2 && ch.fallbackUrl2) {
+                        triedFallback2 = true;
+                        ctx.player.openAndPlay(ch.fallbackUrl2, 0, rect);
+                        return;
+                    }
+                    ctx.player.close();
+                    document.body.classList.remove("preview-active");
                 }
             });
             ctx.player.openAndPlay(ch.streamUrl, 0, rect);
@@ -172,6 +178,8 @@ export function renderLiveView(container, ctx) {
             const idx = Math.max(0, filtered.indexOf(activeChannel));
             ctx.playMedia({
                 id: activeChannel.id,
+                streamId: activeChannel.streamId,
+                tvArchive: activeChannel.tvArchive,
                 type: "live",
                 title: activeChannel.name,
                 poster: activeChannel.logo,
@@ -216,6 +224,8 @@ export function renderLiveView(container, ctx) {
                 startMiniPreview(null);
                 ctx.playMedia({
                     id: ch.id,
+                    streamId: ch.streamId,
+                    tvArchive: ch.tvArchive,
                     type: "live",
                     title: ch.name,
                     poster: ch.logo,
@@ -352,9 +362,34 @@ export function renderLiveView(container, ctx) {
         renderChannelListOnly(false);
     }
 
+    let digitBuffer = "";
+    let digitTimer = null;
+    ctx.onLiveDigit = (digit) => {
+        digitBuffer = (digitBuffer + digit).slice(0, 4);
+        ctx.showToast(`CH ${digitBuffer}`);
+        if (digitTimer) clearTimeout(digitTimer);
+        digitTimer = setTimeout(() => {
+            const num = Number(digitBuffer);
+            digitBuffer = "";
+            const filtered = getFilteredChannels();
+            if (num >= 1 && num <= filtered.length) {
+                const targetCh = filtered[num - 1];
+                while (visibleLimit < num && visibleLimit < filtered.length) {
+                    appendMoreChannels(filtered);
+                }
+                const row = container.querySelector(`[data-ch-idx="${num - 1}"]`);
+                if (row) ctx.focus.setFocus(row);
+                activeChannel = targetCh;
+                updateDetailPanel();
+            }
+        }, 1200);
+    };
+
     render();
 
     return () => {
+        ctx.onLiveDigit = null;
+        if (digitTimer) clearTimeout(digitTimer);
         if (previewTimer) clearTimeout(previewTimer);
         ctx.player.close();
         document.body.classList.remove("preview-active");

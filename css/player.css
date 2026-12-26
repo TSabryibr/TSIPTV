@@ -106,3 +106,52 @@
     pointer-events: auto;
     z-index: 20;
 }
+
+.player-subtitle-overlay {
+    position: fixed;
+    left: 120px;
+    right: 120px;
+    bottom: 150px;
+    text-align: center;
+    font-size: 36px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: #ffffff;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 12px rgba(0, 0, 0, 0.85);
+    pointer-events: none;
+    z-index: 15;
+}
+
+.player-digit-osd {
+    position: fixed;
+    top: 48px;
+    right: 64px;
+    background: rgba(11, 13, 18, 0.9);
+    border: 2px solid var(--accent);
+    border-radius: var(--radius-md);
+    padding: 12px 28px;
+    font-size: 44px;
+    font-weight: 800;
+    color: var(--accent);
+    letter-spacing: 0.08em;
+    z-index: 30;
+    pointer-events: none;
+}
+
+.player-epg-drawer {
+    position: fixed;
+    top: 96px;
+    right: 64px;
+    bottom: 160px;
+    width: 680px;
+    background: rgba(11, 13, 18, 0.94);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+    pointer-events: auto;
+    z-index: 25;
+}

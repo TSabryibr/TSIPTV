@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LLM Council Report (Round 4) — TSIPTV</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #475569;
+    --border: #e2e8f0;
+    --accent: #1d4ed8;
+    --warn: #b45309;
+    --danger: #b91c1c;
+    --ok: #15803d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 20px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.6;
+  }
+  .container { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px 28px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  h1 { margin: 0 0 8px; font-size: 26px; }
+  h2 { margin: 20px 0 10px; font-size: 19px; color: var(--accent); border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  h2:first-child { margin-top: 0; }
+  p { margin: 8px 0; }
+  ul, ol { margin: 8px 0 12px 22px; }
+  li { margin-bottom: 6px; }
+  code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
+  .meta { color: var(--muted); font-size: 14px; }
+  .callout {
+    background: #fef2f2;
+    border-left: 4px solid var(--danger);
+    padding: 14px 18px;
+    border-radius: 6px;
+    margin-top: 12px;
+  }
+  .callout-ok {
+    background: #f0fdf4;
+    border-left: 4px solid var(--ok);
+    padding: 14px 18px;
+    border-radius: 6px;
+    margin-top: 12px;
+  }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; }
+  th { background: #f1f5f9; font-weight: 600; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .b-no { background: #fee2e2; color: var(--danger); }
+  .b-yes { background: #dcfce7; color: var(--ok); }
+  .b-cond { background: #fef3c7; color: var(--warn); }
+  details { margin: 12px 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  summary {
+    background: #f8fafc;
+    padding: 10px 14px;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+  }
+  details[open] summary { border-bottom: 1px solid var(--border); }
+  details pre, details p { margin: 12px 16px; }
+  .footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--border); padding-top: 16px; margin-top: 24px; }
+  .verdict {
+    font-size: 20px;
+    font-weight: 700;
+    padding: 16px;
+    border-radius: 8px;
+    text-align: center;
+    margin: 16px 0;
+  }
+  .verdict-no { background: #fef2f2; color: var(--danger); border: 1px solid #fecaca; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="card">
+    <h1>LLM Council Report (Round 4) — TSIPTV</h1>
+    <div class="meta">TSIPTV &bull; Samsung Tizen Smart TV IPTV App &bull; Round 4</div>
+    <p><strong>Framed Question:</strong> Evaluate the current TSIPTV Samsung Tizen Smart TV IPTV app (targeting tv-samsung-10.0, config.xml required_version="6.0", deployed to UA65U8000FUXEG, git commit 2c4a6a4). Is TSIPTV now genuinely ready for daily household use and/or Samsung Seller Office, or what subtle flaws remain?</p>
+    <p><strong>Date:</strong> 2026-12-26 &bull; <strong>Advisors:</strong> 5 (A=The Outsider, B=The Executor, C=The Expansionist, D=The Contrarian, E=The First Principles Thinker) &bull; <strong>Peer Reviewers:</strong> 5</p>
+
+    <div class="verdict verdict-no">
+      Chairman Verdict: <strong>NO-GO for daily household use and NO-GO for Samsung Seller Office.</strong>
+    </div>
+
+    <h2>## Where the Council Agrees</h2>
+    <ul>
+      <li><strong>Not ready for Samsung Seller Office.</strong> All 5 advisors (A, B, C, D, E) and all 5 peer reviewers converge on this. Manifest blockers — <code>encryption="disable"</code>, wildcard <code>access origin="*"</code>, <code>build_type: Debug</code>, empty <code>signing_profile</code>, local dev IDs (<code>http://tsiptv.local/TSIPTV</code>), placeholder packaging — are absolute store blockers (A, B, C, D, E).</li>
+      <li><strong>Real-stream AVPlay on actual Tizen 6.0 hardware is unverified.</strong> 18 Node unit tests never touch AVPlay, Chromium 76, 302 redirects, or live remote zapping (A pt 4, E pt 1). Peer reviewers R2, R3, R4, R5 all specified the hardware gap: D-pad focus trapping, RTL Arabic rendering, live-stream error recovery, network dropout, suspend/resume.</li>
+      <li><strong><code>ppng.io</code> is a single point of failure.</strong> An unowned third-party relay with silent failure modes (<code>decryptPairingEnvelope()</code> returns <code>""</code> on failure, silent retry until TTL expiry) — flagged by A pt 2, B pt 4, C (Seller Office blocker), D pt 2, E pt 3, and R4.</li>
+      <li><strong>Cleartext PINs and Xtream passwords in <code>localStorage</code></code> is a security failure.</strong> Raised by E pt 2 and reinforced by D's PIN-scoping concerns.</li>
+    </ul>
+
+    <h2>## Where the Council Clashes</h2>
+    <ul>
+      <li><strong>Household readiness:</strong> <strong>B says YES</strong> — "Daily household use: Yes, with four concrete fixes" (30 min to ship). <strong>A, D, E say NO</strong> — household is brittle/unverified: no real-stream playback validation, broken PIN modal mental model ("Category Locked" for Delete/Save), fail-open parental lock. <strong>C is cautiously positive</strong> — "crossed into daily-driver foundation" but flags Seller Office blockers. Peer reviewers overwhelmingly side against B: R1, R3, R4 all pick <strong>D</strong> as strongest; R2 picks <strong>C</strong>; only <strong>R5</strong> picks <strong>B</strong>. 4 of 5 reviewers reject B's "30-minute household ready" claim.</li>
+      <li><strong>Seller Office timeline:</strong> <strong>B claims 1–2 days</strong> to Seller Office submission. <strong>D and E dismiss this</strong> — manifest/signing/encryption/git-state blockers are structural, not polish; no store-grade privacy, licensing, or compliance story exists.</li>
+      <li><strong>Advisor vs reviewer on "strongest":</strong> Reviewers 1, 3, 4 all pick <strong>D</strong> (most thorough, deployment-focused, objective blockers). Reviewer 2 picks <strong>C</strong> (balanced, identifies real platform upside). Reviewer 5 picks <strong>B</strong> (most decision-useful format). Advisors themselves don't rank each other — the clash is in peer review standing.</li>
+    </ul>
+
+    <h2>## Blind Spots the Council Caught</h2>
+    <table>
+      <thead><tr><th>Issue</th><th>Missed by Advisors</th><th>Caught by Peer Reviewers</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Hardware-level AVPlay testing on UA65U8000FUXEG (D-pad focus, RTL Arabic, network dropout, suspend/resume, DRM, subtitles, crash reporting)</td>
+          <td>A and E mentioned the gap abstractly; no one specified hardware behavior</td>
+          <td>R2, R3, R4, R5 — all specified end-to-end hardware testing requirements</td>
+        </tr>
+        <tr>
+          <td>Store non-functional requirements (content-rights/licensing scrutiny, privacy policy, Voice Guide/screen-reader accessibility, Tizen app lifecycle handling)</td>
+          <td>None of the 5 advisors addressed these</td>
+          <td>R1 — explicitly called out Samsung store-mandated non-functional requirements</td>
+        </tr>
+        <tr>
+          <td>Commit hygiene / <code>.wgt</code> build verification (does 2c4a6a4 actually build a functional <code>.wgt</code> installable on Tizen 6.0? does <code>required_version="6.0"</code> match device firmware?)</td>
+          <td>D noted unpushed commits briefly; no one verified build or firmware compatibility</td>
+          <td>R5 — commit hygiene, <code>.wgt</gt> build verification, crash recovery during AVPlay failures</td>
+        </tr>
+        <tr>
+          <td>Zero-playlist Seller Office stall (reviewer can't reach <code>home.js</code> without demo playlist)</td>
+          <td>A pt 1 — explicitly identified</td>
+          <td>Not emphasized by reviewers; advisor caught it first</td>
+        </tr>
+        <tr>
+          <td>Portrait <code>screen.size.normal.1080.1920</code> feature on landscape TV</td>
+          <td>D pt 1 — explicitly identified</td>
+          <td>Not emphasized by reviewers; advisor caught it first</td>
+        </tr>
+        <tr>
+          <td>Fail-open parental lock (<code>categoryId</code> stripped by <code>playlist-store.js</code>; <code>home.js</code> returns <code>true</code> on miss)</td>
+          <td>E pt 2 — explicitly identified</td>
+          <td>Not emphasized by reviewers; advisor caught it first</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>## The Recommendation</h2>
+    <p><strong>TSIPTV is NOT ready for daily household use and NOT ready for Samsung Seller Office.</strong></p>
+    <p>Household use is conditional and brittle — it requires real-stream playback validation on UA65U8000FUXEG, PIN modal and fail-open parental lock fixes, and hardware-level QA before any family can trust it with daily viewing.</p>
+    <p>Seller Office is an absolute NO-GO: manifest blockers (portrait feature flag, encryption disabled, wildcard access origin, Debug build, empty signing profile, placeholder IDs), ppng.io single-relay dependency, cleartext credentials, no privacy policy, no accessibility compliance.</p>
+
+    <h3>Gates that must pass before either use case:</h3>
+    <ol>
+      <li><strong>Real-stream AVPlay soak test on UA65U8000FUXEG</strong> (live + VOD, network dropout, suspend/resume, crash recovery) — the core assumption nothing else depends on.</li>
+      <li><strong>Fix manifest:</strong> landscape feature (<code>1920.1080</code>), proper app ID, <code>encryption</code> enabled, scoped <code>access origin</code>, Release build + signing profile.</li>
+      <li><strong>Replace <code>ppng.io</code></strong> with a first-party relay or remove the third-party dependency.</li>
+      <li><strong>Fix PIN scoping</strong> (<code>profileId</code> passed through) and <strong>fail-open parental lock</strong> (<code>categoryId</code> persisted, <code>home.js</code> lookup miss returns <code>false</code>).</li>
+      <li><strong>Add a demo/sample playlist</strong> so Seller Office reviewers can reach <code>home.js</code>, Live TV, VOD, Series without private IPTV credentials.</li>
+      <li><strong>Privacy policy</strong> covering IPTV credentials + <strong>i18n</strong> for all hardcoded English exit/offline strings.</li>
+      <li><strong>Push commit 2c4a6a4 to origin/master</strong> (currently 3 commits ahead, unpushed).</li>
+    </ol>
+
+    <h2>## The One Thing to Do First</h2>
+    <div class="callout-ok">
+      <strong>Run a real-stream playback soak test on the UA65U8000FUXEG</strong> (live channel + VOD) to confirm AVPlay works on Tizen 6.0 hardware. Everything else — Seller Office packaging, household trust, daily use — depends on this core assumption being proven. As E and all peer reviewers noted, 18 Node unit tests cannot substitute for hardware playback validation.
+    </div>
+
+    <h2>Advisor Alignment Matrix (Round 4)</h2>
+    <table>
+      <thead>
+        <tr><th>Advisor</th><th>Household / Store</th><th>Key Findings</th><th>Peer Review Standing</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>The Outsider</strong> (A)</td><td><span class="badge b-no">No / No</span></td><td>Zero-playlist Seller Office stall, curse of knowledge jargon mismatch, broken PIN modal mental model, 18 Node tests don't prove AVPlay</td><td>Strong UX critique</td></tr>
+        <tr><td><strong>The Executor</strong> (B)</td><td><span class="badge b-cond">Yes(conditional) / No</span></td><td>4 concrete fixes (30 min household / 1-2 days Seller Office), layout + <code>fallbackUrl2</code> + profile validation + entropy</td><td>Strongest only for R5 (4/5 reviewers rejected)</td></tr>
+        <tr><td><strong>The Expansionist</strong> (C)</td><td><span class="badge b-cond">Yes(foundation) / No</span></td><td>QR pairing as phone-to-TV platform, zero-click boot, in-player EPG, Arabic/English parity; Seller Office blocked by ppng.io + placeholder packaging</td><td>Strongest for R2</td></tr>
+        <tr><td><strong>The Contrarian</strong> (D)</td><td><span class="badge b-no">No / No</span></td><td>Manifest portrait feature, encryption="disable", wildcard origin, silent QR failures, PIN scoping, stale UI cache, unpushed git</td><td><span class="badge b-yes">Strongest (R1, R3, R4)</span></td></tr>
+        <tr><td><strong>First Principles</strong> (E)</td><td><span class="badge b-no">No / No</span></td><td>Conflates appliance vs store product, fail-open parental lock, cleartext credentials, unverified hardware, soak-test-only verdict</td><td>Strong structural audit</td></tr>
+      </tbody>
+    </table>
+
+    <details>
+      <summary>Peer Reviews (anonymized A–E mapping revealed below)</summary>
+      <ul>
+        <li><strong>Reviewer 1:</strong> Strongest: D. Blind spot: B. All missed: Store non-functional requirements (licensing, privacy policy, Voice Guide, lifecycle).</li>
+        <li><strong>Reviewer 2:</strong> Strongest: C. Blind spot: B. All missed: Household usability for non-developers, AVPlay API constraints, store compliance beyond packaging.</li>
+        <li><strong>Reviewer 3:</strong> Strongest: D. Blind spot: B. All missed: End-to-end hardware testing on UA65U8000FUXEG.</li>
+        <li><strong>Reviewer 4:</strong> Strongest: D. Blind spot: B. All missed: Real-stream AVPlay, network dropout, suspend/resume, crash reporting.</li>
+        <li><strong>Reviewer 5:</strong> Strongest: B. Blind spot: C. All missed: Commit hygiene, <code>.wgt</code> build verification, crash recovery during AVPlay failures.</li>
+      </ul>
+      <p><em>Anonymization mapping: A = The Outsider, B = The Executor, C = The Expansionist, D = The Contrarian, E = The First Principles Thinker</em></p>
+    </details>
+
+    <div class="footer">Generated by LLM Council (Round 4) &bull; TSIPTV &bull; 2026-12-26 &bull; Full transcript: <code>council-transcript-2026-12-26-r4.md</code></div>
+  </div>
+</div>
+</body>
+</html>
