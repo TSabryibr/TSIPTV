@@ -20,7 +20,7 @@ export function renderSetupView(container, ctx, params = {}) {
     const pairing = new QrPairingSession(
         async (payload) => {
             ctx.showToast(t("playlistReceived"));
-            await handleConnect(payload);
+            confirmPairingPayload(payload);
         },
         (statusText, step) => {
             pairingStatus = statusText;
@@ -38,6 +38,37 @@ export function renderSetupView(container, ctx, params = {}) {
         }
     );
     pairing.start();
+
+    function confirmPairingPayload(payload) {
+        const targetLabel =
+            payload.type === "xtream"
+                ? `${payload.name || payload.username || "Xtream"} (${payload.serverUrl})`
+                : `${payload.name || "M3U"} (${payload.m3uUrl})`;
+        const backdrop = document.createElement("div");
+        backdrop.className = "modal-backdrop";
+        backdrop.setAttribute("data-focus-scope", "true");
+        backdrop.innerHTML = `
+            <div class="modal-card" style="width:680px;flex-direction:column;gap:20px;">
+                <h2 style="font-size:32px;font-weight:700;">${escapeHtml(t("confirmPairingTitle"))}</h2>
+                <p style="color:var(--text-secondary);font-size:21px;word-break:break-all;">${escapeHtml(targetLabel)}</p>
+                <div style="display:flex;gap:14px;">
+                    <button id="btn-pair-ok" class="btn btn-primary" data-focusable data-autofocus="true">${escapeHtml(t("confirmPairingBtn"))}</button>
+                    <button id="btn-pair-cancel" class="btn btn-secondary" data-focusable>${escapeHtml(t("cancel"))}</button>
+                </div>
+            </div>
+        `;
+        const close = () => {
+            backdrop.remove();
+            ctx.focus.popScope();
+        };
+        backdrop.querySelector("#btn-pair-ok").addEventListener("click", async () => {
+            close();
+            await handleConnect(payload);
+        });
+        backdrop.querySelector("#btn-pair-cancel").addEventListener("click", close);
+        document.body.appendChild(backdrop);
+        ctx.focus.pushScope(backdrop);
+    }
 
     async function handleConnect(config) {
         if (loading) return;
@@ -143,7 +174,7 @@ export function renderSetupView(container, ctx, params = {}) {
                     <div class="qr-box">
                         <div class="qr-frame" style="width:290px;height:290px;">${pairing.getQrSvg(254)}</div>
                         <div class="pairing-code">${escapeHtml(pairing.code)}</div>
-                        <div style="font-size:16px;color:var(--accent);word-break:break-all;">${escapeHtml(pairing.url)}</div>
+                        <div style="font-size:16px;color:var(--accent);word-break:break-all;">${escapeHtml(pairing.url.split("?")[0])}</div>
                         <div id="qr-status" style="font-size:18px;color:var(--text-secondary);max-width:480px;">
                             ${escapeHtml(pairingStatus)}
                         </div>

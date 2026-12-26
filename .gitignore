@@ -16,3 +16,7 @@ Test/
 node_modules/
 .DS_Store
 Thumbs.db
+
+# Internal council reports & local design notes
+council-*
+docs/

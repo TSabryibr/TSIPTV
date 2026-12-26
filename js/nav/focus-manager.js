@@ -59,7 +59,7 @@ export class FocusManager {
         if (el.tagName !== "INPUT" && typeof el.focus === "function") {
             el.focus({ preventScroll: true });
         }
-        el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+        el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
     }
 
     focusFirst(scope = this.getActiveScope()) {

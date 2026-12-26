@@ -12,10 +12,22 @@ const PARENTAL_KEY = "tsiptv.parental";
 const MAX_RESUME_ITEMS = 200;
 const MAX_RECENT_CHANNELS = 12;
 
+const scopedCache = new WeakMap();
+
 function getStorage(customStorage) {
     if (customStorage) return customStorage;
     if (typeof localStorage !== "undefined") return localStorage;
     return null;
+}
+
+function invalidateScopedCache(store, key) {
+    if (!store || typeof store !== "object") return;
+    const entry = scopedCache.get(store);
+    if (entry && key) {
+        delete entry[key];
+    } else if (entry) {
+        scopedCache.delete(store);
+    }
 }
 
 function resolveProfileScope(storage, profileId) {
@@ -113,21 +125,25 @@ export function deleteProfile(profileId, storage = null) {
     if (allFavs[profileId]) {
         delete allFavs[profileId];
         store.setItem(FAVORITES_KEY, JSON.stringify(allFavs));
+        invalidateScopedCache(store, FAVORITES_KEY);
     }
     const allResumes = readAllScoped(store, RESUME_KEY);
     if (allResumes[profileId]) {
         delete allResumes[profileId];
         store.setItem(RESUME_KEY, JSON.stringify(allResumes));
+        invalidateScopedCache(store, RESUME_KEY);
     }
     const allRecents = readAllScoped(store, RECENT_CHANNELS_KEY);
     if (allRecents[profileId]) {
         delete allRecents[profileId];
         store.setItem(RECENT_CHANNELS_KEY, JSON.stringify(allRecents));
+        invalidateScopedCache(store, RECENT_CHANNELS_KEY);
     }
     const allParental = readAllScoped(store, PARENTAL_KEY);
     if (allParental[profileId]) {
         delete allParental[profileId];
         store.setItem(PARENTAL_KEY, JSON.stringify(allParental));
+        invalidateScopedCache(store, PARENTAL_KEY);
     }
     deleteCachedCatalog(profileId).catch(() => {});
 
@@ -171,6 +187,23 @@ export function clearPlaylistConfig(storage = null) {
 }
 
 function readAllScoped(store, key) {
+    if (store && typeof store === "object") {
+        let cache = scopedCache.get(store);
+        if (cache && cache[key]) return cache[key];
+        try {
+            const raw = store.getItem(key);
+            const parsed = raw ? JSON.parse(raw) : {};
+            const result = parsed && typeof parsed === "object" ? parsed : {};
+            if (!cache) {
+                cache = {};
+                scopedCache.set(store, cache);
+            }
+            cache[key] = result;
+            return result;
+        } catch {
+            return {};
+        }
+    }
     try {
         const raw = store.getItem(key);
         const parsed = raw ? JSON.parse(raw) : {};

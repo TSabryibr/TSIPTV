@@ -20,12 +20,26 @@ function parseAttributes(rawAttrs) {
     return attrs;
 }
 
+function findExtinfCommaIndex(line) {
+    let inQuotes = false;
+    for (let i = 8; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+            inQuotes = !inQuotes;
+        } else if (ch === "," && !inQuotes) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 /**
  * Parse an M3U/M3U8 playlist string into normalized categories, channels, and movies.
  * Uses deterministic content-hashed IDs so reordering items preserves favorites and resume state.
  * @param {string} text
+ * @param {string} [baseUrl]
  */
-export function parseM3U(text) {
+export function parseM3U(text, baseUrl = "") {
     if (!text || typeof text !== "string") {
         throw new Error("Empty M3U playlist");
     }
@@ -57,7 +71,7 @@ export function parseM3U(text) {
         }
 
         if (line.startsWith("#EXTINF:")) {
-            const commaIdx = line.indexOf(",");
+            const commaIdx = findExtinfCommaIndex(line);
             const header = commaIdx >= 0 ? line.slice(8, commaIdx) : line.slice(8);
             const title = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : "";
             const attrs = parseAttributes(header);
@@ -74,22 +88,32 @@ export function parseM3U(text) {
             continue;
         }
 
-        if (!/^https?:\/\//i.test(line)) {
-            pendingMeta = null;
-            continue;
+        let resolvedUrl = line;
+        if (!/^https?:\/\//i.test(resolvedUrl)) {
+            if (baseUrl && !resolvedUrl.startsWith("#")) {
+                try {
+                    resolvedUrl = new URL(resolvedUrl, baseUrl).toString();
+                } catch {
+                    pendingMeta = null;
+                    continue;
+                }
+            } else {
+                pendingMeta = null;
+                continue;
+            }
         }
 
         const meta = pendingMeta || {
-            name: line.split("/").pop() || "Stream",
+            name: resolvedUrl.split("/").pop() || "Stream",
             logo: "",
             group: "Uncategorized",
             tvgId: ""
         };
         pendingMeta = null;
 
-        const isVod = VOD_EXTENSIONS.test(line) && !SERIES_HINT.test(meta.name);
+        const isVod = VOD_EXTENSIONS.test(resolvedUrl) && !SERIES_HINT.test(meta.name);
         const catId = `m3u:${meta.group}`;
-        const hashKey = `${line}|${meta.tvgId}|${meta.name}`;
+        const hashKey = `${resolvedUrl}|${meta.tvgId}|${meta.name}`;
 
         if (isVod) {
             if (!vodCats.has(catId)) {
@@ -100,8 +124,8 @@ export function parseM3U(text) {
                 name: meta.name,
                 poster: meta.logo,
                 categoryId: catId,
-                streamUrl: line,
-                ext: line.split(".").pop().split("?")[0] || "mp4",
+                streamUrl: resolvedUrl,
+                ext: resolvedUrl.split(".").pop().split("?")[0] || "mp4",
                 plot: "",
                 rating: "",
                 year: ""
@@ -115,7 +139,7 @@ export function parseM3U(text) {
                 name: meta.name,
                 logo: meta.logo,
                 categoryId: catId,
-                streamUrl: line,
+                streamUrl: resolvedUrl,
                 tvgId: meta.tvgId
             });
         }
@@ -151,7 +175,7 @@ export async function loadM3UPlaylist(m3uUrl, fetchImpl = fetch, timeoutMs = 200
             throw new Error(`Failed to fetch M3U (${res.status} ${res.statusText})`);
         }
         const text = await res.text();
-        const parsed = parseM3U(text);
+        const parsed = parseM3U(text, cleanUrl);
         if (parsed.channels.length === 0 && parsed.movies.length === 0) {
             throw new Error("No playable streams found in M3U playlist");
         }

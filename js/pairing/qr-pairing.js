@@ -200,10 +200,16 @@ export class QrPairingSession {
                     return;
                 }
                 this.abortController = typeof AbortController !== "undefined" ? new AbortController() : null;
+                const reqTimeout = this.abortController
+                    ? setTimeout(() => {
+                          if (this.abortController) this.abortController.abort();
+                      }, 25000)
+                    : null;
                 try {
                     const res = await fetch(`https://ppng.io/${encodeURIComponent(this.topic)}`, {
                         signal: this.abortController ? this.abortController.signal : undefined
                     });
+                    if (reqTimeout) clearTimeout(reqTimeout);
                     if (!res.ok) {
                         await new Promise((r) => setTimeout(r, 2000));
                         continue;
@@ -219,6 +225,7 @@ export class QrPairingSession {
                         return;
                     }
                 } catch {
+                    if (reqTimeout) clearTimeout(reqTimeout);
                     if (!this.running) return;
                     await new Promise((r) => setTimeout(r, 1500));
                 }

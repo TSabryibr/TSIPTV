@@ -156,11 +156,6 @@ export class AvPlayAdapter {
             avplay.prepareAsync(
                 () => {
                     if (token !== this.playToken) {
-                        try {
-                            avplay.close();
-                        } catch {
-                            // Already closed
-                        }
                         return;
                     }
                     this.state = "READY";

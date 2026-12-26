@@ -430,3 +430,53 @@ test("settings-store persists and merges defaults", () => {
     assert.equal(updated.bufferTimeoutSec, 10);
     assert.deepEqual(getSettings(storage), updated);
 });
+
+test("parseM3U handles commas inside quoted attributes and relative URLs", () => {
+    const sample = `#EXTM3U
+#EXTINF:-1 tvg-logo="https://img/a,b.png" group-title="News, Sports",Channel One
+live/ch1.m3u8
+`;
+    const parsed = parseM3U(sample, "http://cdn.example.com/list/main.m3u");
+    assert.equal(parsed.channels.length, 1);
+    assert.equal(parsed.channels[0].name, "Channel One");
+    assert.equal(parsed.channels[0].logo, "https://img/a,b.png");
+    assert.equal(parsed.categories.live[0].name, "News, Sports");
+    assert.equal(parsed.channels[0].streamUrl, "http://cdn.example.com/list/live/ch1.m3u8");
+});
+
+test("AvPlayAdapter stale prepareAsync callback does not close active stream", async () => {
+    let closeCalls = 0;
+    let firstSuccessCb = null;
+    globalThis.window = {
+        innerWidth: 1920,
+        innerHeight: 1080,
+        webapis: {
+            avplay: {
+                open() {},
+                setDisplayRect() {},
+                setDisplayMethod() {},
+                setTimeoutForBuffering() {},
+                setStreamingProperty() {},
+                setListener() {},
+                getState() { return "IDLE"; },
+                stop() {},
+                close() { closeCalls += 1; },
+                play() {},
+                getDuration() { return 0; },
+                prepareAsync(onSuccess) {
+                    if (!firstSuccessCb) firstSuccessCb = onSuccess;
+                }
+            }
+        }
+    };
+    globalThis.document = { getElementById: () => null };
+    const { AvPlayAdapter } = await import("../js/player/avplay-adapter.js");
+    const adapter = new AvPlayAdapter();
+    adapter.openAndPlay("http://tv.test/ch1.ts", 0);
+    const closeAfterFirst = closeCalls;
+    adapter.openAndPlay("http://tv.test/ch2.ts", 0);
+    const closeAfterSecond = closeCalls;
+    firstSuccessCb();
+    assert.equal(closeCalls, closeAfterSecond, "Stale prepareAsync must not close the new stream");
+    assert.ok(closeAfterFirst >= 1);
+});

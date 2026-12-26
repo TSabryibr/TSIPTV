@@ -154,6 +154,8 @@ const DICT = {
         themeOled: "True Black OLED",
         themeOcean: "Deep Ocean",
         themeCrimson: "Crimson Cinema",
+        confirmPairingTitle: "Confirm Playlist from Phone",
+        confirmPairingBtn: "Connect & Save",
         remoteHint: "▲▼◀▶ Navigate  •  OK Select  •  0–9 Channel Jump  •  Back Exit",
         welcomePills: "Live TV  •  4K Movies & Series  •  Catch-up  •  QR Phone Setup",
         homeTip: "Tip: Press 0–9 in Live TV to jump to a channel, or open Settings for OLED & Ocean themes."
@@ -311,6 +313,8 @@ const DICT = {
         themeOled: "أسود OLED",
         themeOcean: "أزرق المحيط",
         themeCrimson: "أحمر السينما",
+        confirmPairingTitle: "تأكيد القائمة من الهاتف",
+        confirmPairingBtn: "اتصال وحفظ",
         remoteHint: "▲▼◀▶ تنقل  •  OK اختيار  •  0–9 رقم القناة  •  رجوع خروج",
         welcomePills: "بث مباشر  •  أفلام ومسلسلات  •  إعادة المشاهدة  •  إعداد QR",
         homeTip: "نصيحة: اضغط 0–9 في البث المباشر للانتقال للقناة، أو افتح الإعدادات لتغيير المظهر."
