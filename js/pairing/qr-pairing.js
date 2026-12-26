@@ -197,7 +197,7 @@ export class QrPairingSession {
                 }
                 if (this.isExpired()) {
                     this.stop();
-                    this.onProgress && this.onProgress("Pairing code expired. Reopen Setup to generate a new code.", null);
+                    this.onProgress && this.onProgress("Pairing code expired.", { expired: true });
                     return;
                 }
                 const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -231,7 +231,7 @@ export class QrPairingSession {
                 if (!this.running) return;
                 if (this.isExpired()) {
                     this.stop();
-                    this.onProgress && this.onProgress("Pairing code expired. Reopen Setup to generate a new code.", null);
+                    this.onProgress && this.onProgress("Pairing code expired.", { expired: true });
                     return;
                 }
                 if (!raw) continue;
@@ -239,7 +239,7 @@ export class QrPairingSession {
                 if (!this.running || this.isExpired()) {
                     if (this.isExpired()) {
                         this.stop();
-                        this.onProgress && this.onProgress("Pairing code expired. Reopen Setup to generate a new code.", null);
+                        this.onProgress && this.onProgress("Pairing code expired.", { expired: true });
                     }
                     return;
                 }

@@ -40,9 +40,13 @@ export function renderWelcomeView(container, ctx) {
                 backdrop.querySelector("#btn-del-yes").addEventListener("click", () => {
                     backdrop.remove();
                     ctx.focus.popScope();
-                    deleteProfile(profile.id);
-                    if (ctx.store.config && ctx.store.config.id === profile.id) {
-                        ctx.store.config = null;
+                    try {
+                        deleteProfile(profile.id);
+                        if (ctx.store.config && ctx.store.config.id === profile.id) {
+                            ctx.store.config = null;
+                        }
+                    } catch {
+                        errorMsg = t("storageFull");
                     }
                     render();
                 });

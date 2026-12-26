@@ -41,17 +41,21 @@ export function renderPlayerView(container, ctx, media) {
     const persistProgress = () => {
         if (currentMedia.type === "live") return;
         if (currentTimeMs > 5000) {
-            saveResumeProgress(currentMedia.id, {
-                type: currentMedia.type,
-                title: currentMedia.title,
-                poster: currentMedia.poster,
-                categoryId: currentMedia.categoryId || null,
-                seriesId: currentMedia.seriesId || null,
-                season: currentMedia.season || null,
-                episodeNum: currentMedia.episodeNum || null,
-                positionMs: currentTimeMs,
-                durationMs
-            });
+            try {
+                saveResumeProgress(currentMedia.id, {
+                    type: currentMedia.type,
+                    title: currentMedia.title,
+                    poster: currentMedia.poster,
+                    categoryId: currentMedia.categoryId || null,
+                    seriesId: currentMedia.seriesId || null,
+                    season: currentMedia.season || null,
+                    episodeNum: currentMedia.episodeNum || null,
+                    positionMs: currentTimeMs,
+                    durationMs
+                });
+            } catch {
+                // Storage quota errors must never break playback or exit
+            }
         }
     };
 
@@ -204,7 +208,11 @@ export function renderPlayerView(container, ctx, media) {
         subtitleText = "";
         isBuffering = true;
         if (currentMedia.type === "live" && currentMedia.id) {
-            recordRecentChannel(currentMedia.id);
+            try {
+                recordRecentChannel(currentMedia.id);
+            } catch {
+                // Ignore storage quota errors
+            }
         }
         render();
         showOsd();

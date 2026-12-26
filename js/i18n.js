@@ -156,6 +156,8 @@ const DICT = {
         themeCrimson: "Crimson Cinema",
         confirmPairingTitle: "Confirm Playlist from Phone",
         confirmPairingBtn: "Connect & Save",
+        qrRefreshed: "Pairing code refreshed. Scan the new QR code.",
+        storageFull: "Storage full — could not save changes",
         remoteHint: "▲▼◀▶ Navigate  •  OK Select  •  0–9 Channel Jump  •  Back Exit",
         welcomePills: "Live TV  •  4K Movies & Series  •  Catch-up  •  QR Phone Setup",
         homeTip: "Tip: Press 0–9 in Live TV to jump to a channel, or open Settings for OLED & Ocean themes."
@@ -315,6 +317,8 @@ const DICT = {
         themeCrimson: "أحمر السينما",
         confirmPairingTitle: "تأكيد القائمة من الهاتف",
         confirmPairingBtn: "اتصال وحفظ",
+        qrRefreshed: "تم تجديد رمز الاقتران. امسح الرمز الجديد.",
+        storageFull: "مساحة التخزين ممتلئة — تعذر الحفظ",
         remoteHint: "▲▼◀▶ تنقل  •  OK اختيار  •  0–9 رقم القناة  •  رجوع خروج",
         welcomePills: "بث مباشر  •  أفلام ومسلسلات  •  إعادة المشاهدة  •  إعداد QR",
         homeTip: "نصيحة: اضغط 0–9 في البث المباشر للانتقال للقناة، أو افتح الإعدادات لتغيير المظهر."

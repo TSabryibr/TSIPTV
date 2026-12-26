@@ -133,8 +133,12 @@ export function renderSeriesView(container, ctx) {
                 body.querySelector("#modal-close").addEventListener("click", closeModal);
                 const favBtn = body.querySelector("#modal-fav");
                 favBtn.addEventListener("click", () => {
-                    fav = toggleFavorite("series", series.id);
-                    favBtn.textContent = fav ? t("removeFavorite") : t("addFavorite");
+                    try {
+                        fav = toggleFavorite("series", series.id);
+                        favBtn.textContent = fav ? t("removeFavorite") : t("addFavorite");
+                    } catch {
+                        ctx.showToast(t("storageFull"));
+                    }
                 });
 
                 body.querySelectorAll("[data-season]").forEach((btn) => {
@@ -279,8 +283,12 @@ export function renderSeriesView(container, ctx) {
         if (lockBtn) {
             lockBtn.addEventListener("click", () => {
                 requireCurrentPin(ctx, () => {
-                    toggleCategoryLock(selectedCatId);
-                    render();
+                    try {
+                        toggleCategoryLock(selectedCatId);
+                        render();
+                    } catch {
+                        ctx.showToast(t("storageFull"));
+                    }
                 });
             });
         }

@@ -180,9 +180,13 @@ export function renderSettingsView(container, ctx) {
                 requireCurrentPin(
                     ctx,
                     () => {
-                        setParentalPin("", null, profileId);
-                        ctx.showToast(t("pinRemoved"));
-                        render("#btn-pin-action");
+                        try {
+                            setParentalPin("", null, profileId);
+                            ctx.showToast(t("pinRemoved"));
+                            render("#btn-pin-action");
+                        } catch {
+                            ctx.showToast(t("storageFull"));
+                        }
                     },
                     profileId,
                     { title: t("removePinTitle"), prompt: t("removePinPrompt") }

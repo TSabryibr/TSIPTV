@@ -557,3 +557,24 @@ test("storage cache invalidates on write and avoids phantom state when setItem t
     assert.throws(() => toggleFavorite("live", "ch-2", storage, p1.id), /QuotaExceededError/);
     assert.equal(isFavorite("live", "ch-2", storage, p1.id), false);
 });
+
+test("deleteProfile avoids phantom cache state if setItem throws mid-delete", () => {
+    const map = new Map();
+    let failWrites = false;
+    const storage = {
+        getItem: (k) => (map.has(k) ? map.get(k) : null),
+        setItem: (k, v) => {
+            if (failWrites) throw new Error("QuotaExceededError");
+            map.set(k, String(v));
+        },
+        removeItem: (k) => map.delete(k)
+    };
+    const p1 = saveProfile({ type: "m3u", name: "KeepOrFail", m3uUrl: "http://a/1.m3u" }, storage);
+    toggleFavorite("live", "ch-99", storage, p1.id);
+    assert.equal(isFavorite("live", "ch-99", storage, p1.id), true);
+
+    failWrites = true;
+    assert.throws(() => deleteProfile(p1.id, storage), /QuotaExceededError/);
+    assert.equal(isFavorite("live", "ch-99", storage, p1.id), true);
+    assert.equal(getProfiles(storage).length, 1);
+});

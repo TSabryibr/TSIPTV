@@ -28,18 +28,36 @@ export function renderSetupView(container, ctx, params = {}) {
         }
     }
 
-    function startNewPairingSession(shouldRender = false) {
+    function updateQrDom() {
+        const frameEl = container.querySelector("#qr-frame-box");
+        const codeEl = container.querySelector("#qr-code-box");
+        const urlEl = container.querySelector("#qr-url-box");
+        const statusEl = container.querySelector("#qr-status");
+        if (frameEl && pairing) frameEl.innerHTML = pairing.getQrSvg(254);
+        if (codeEl && pairing) codeEl.textContent = pairing.code;
+        if (urlEl && pairing) urlEl.textContent = pairing.url.split("?")[0];
+        if (statusEl) statusEl.textContent = pairingStatus;
+    }
+
+    function startNewPairingSession(updateDomOnly = false, statusMessage = null) {
         if (pairing) pairing.stop();
-        pairingStatus = t("qrHint");
-        pairing = new QrPairingSession(
+        pairingStatus = statusMessage || t("qrHint");
+        let session = null;
+        session = new QrPairingSession(
             async (payload) => {
+                if (session !== pairing) return;
                 ctx.showToast(t("playlistReceived"));
                 confirmPairingPayload(payload);
             },
             (statusText, step) => {
-                pairingStatus = statusText;
+                if (session !== pairing) return;
+                if (step && step.expired) {
+                    startNewPairingSession(true, t("qrRefreshed"));
+                    return;
+                }
+                pairingStatus = statusText || t("qrHint");
                 const statusEl = container.querySelector("#qr-status");
-                if (statusEl) statusEl.textContent = statusText;
+                if (statusEl) statusEl.textContent = pairingStatus;
                 if (step && step.serverUrl) {
                     const srv = container.querySelector("#inp-server");
                     if (srv) srv.value = step.serverUrl;
@@ -48,12 +66,13 @@ export function renderSetupView(container, ctx, params = {}) {
                     const usr = container.querySelector("#inp-user");
                     if (usr) usr.value = step.username;
                 }
-                ctx.showToast(statusText);
+                if (statusText) ctx.showToast(statusText);
             }
         );
+        pairing = session;
         pairing.start();
-        if (shouldRender) {
-            render();
+        if (updateDomOnly) {
+            updateQrDom();
         }
     }
 
@@ -91,26 +110,37 @@ export function renderSetupView(container, ctx, params = {}) {
         backdrop.querySelector("#btn-pair-ok").addEventListener("click", async () => {
             backdrop.remove();
             ctx.focus.popScope();
-            await handleConnect(payload);
+            await handleConnect(payload, { fromPairing: true });
         });
         backdrop.querySelector("#btn-pair-cancel").addEventListener("click", cancelAndRegenerate);
         document.body.appendChild(backdrop);
         ctx.focus.pushScope(backdrop);
     }
 
-    async function handleConnect(config) {
+    async function handleConnect(config, { fromPairing = false } = {}) {
         if (loading) return;
         loading = true;
         errorMsg = "";
-        render();
+        if (!fromPairing) {
+            render();
+        } else {
+            const btn = container.querySelector("#btn-connect");
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = t("connecting");
+            }
+        }
 
         try {
             await ctx.connectPlaylist(config);
-            pairing.stop();
+            if (pairing) pairing.stop();
             ctx.navigate("home");
         } catch (err) {
             errorMsg = err.message || t("failedToLoadPlaylist");
             loading = false;
+            if (fromPairing) {
+                startNewPairingSession(false);
+            }
             render();
         }
     }
@@ -200,9 +230,9 @@ export function renderSetupView(container, ctx, params = {}) {
                     <h2 class="panel-title" style="font-size:28px;">${escapeHtml(t("sendFromPhone"))}</h2>
                     <p class="panel-subtitle" style="margin-bottom:16px;">${escapeHtml(t("qrSubtitle"))}</p>
                     <div class="qr-box">
-                        <div class="qr-frame" style="width:290px;height:290px;">${pairing.getQrSvg(254)}</div>
-                        <div class="pairing-code">${escapeHtml(pairing.code)}</div>
-                        <div style="font-size:16px;color:var(--accent);word-break:break-all;">${escapeHtml(pairing.url.split("?")[0])}</div>
+                        <div id="qr-frame-box" class="qr-frame" style="width:290px;height:290px;">${pairing.getQrSvg(254)}</div>
+                        <div id="qr-code-box" class="pairing-code">${escapeHtml(pairing.code)}</div>
+                        <div id="qr-url-box" style="font-size:16px;color:var(--accent);word-break:break-all;">${escapeHtml(pairing.url.split("?")[0])}</div>
                         <div id="qr-status" style="font-size:18px;color:var(--text-secondary);max-width:480px;">
                             ${escapeHtml(pairingStatus)}
                         </div>
@@ -237,9 +267,13 @@ export function renderSetupView(container, ctx, params = {}) {
                 requireCurrentPin(
                     ctx,
                     () => {
-                        setParentalPin(pinVal, null, pinProfileId);
-                        ctx.showToast(pinVal ? t("pinSaved") : t("pinRemoved"));
-                        render();
+                        try {
+                            setParentalPin(pinVal, null, pinProfileId);
+                            ctx.showToast(pinVal ? t("pinSaved") : t("pinRemoved"));
+                            render();
+                        } catch {
+                            ctx.showToast(t("storageFull"));
+                        }
                     },
                     pinProfileId,
                     { title: t("parentalPin"), prompt: t("enterPinForPinChange") }
@@ -254,9 +288,13 @@ export function renderSetupView(container, ctx, params = {}) {
                 requireCurrentPin(
                     ctx,
                     () => {
-                        setParentalPin("", null, pinProfileId);
-                        ctx.showToast(t("pinRemoved"));
-                        render();
+                        try {
+                            setParentalPin("", null, pinProfileId);
+                            ctx.showToast(t("pinRemoved"));
+                            render();
+                        } catch {
+                            ctx.showToast(t("storageFull"));
+                        }
                     },
                     pinProfileId,
                     { title: t("removePinTitle"), prompt: t("removePinPrompt") }

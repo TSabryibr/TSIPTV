@@ -122,8 +122,12 @@ export function renderVodView(container, ctx) {
 
         const favBtn = backdrop.querySelector("#modal-fav");
         favBtn.addEventListener("click", () => {
-            fav = toggleFavorite("vod", movie.id);
-            favBtn.textContent = fav ? t("removeFavorite") : t("addFavorite");
+            try {
+                fav = toggleFavorite("vod", movie.id);
+                favBtn.textContent = fav ? t("removeFavorite") : t("addFavorite");
+            } catch {
+                ctx.showToast(t("storageFull"));
+            }
         });
 
         backdrop.querySelector("#modal-close").addEventListener("click", closeModal);
@@ -275,8 +279,12 @@ export function renderVodView(container, ctx) {
         if (lockBtn) {
             lockBtn.addEventListener("click", () => {
                 requireCurrentPin(ctx, () => {
-                    toggleCategoryLock(selectedCatId);
-                    render();
+                    try {
+                        toggleCategoryLock(selectedCatId);
+                        render();
+                    } catch {
+                        ctx.showToast(t("storageFull"));
+                    }
                 });
             });
         }

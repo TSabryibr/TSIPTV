@@ -118,33 +118,34 @@ export function deleteProfile(profileId, storage = null) {
     const store = getStorage(storage);
     if (!store) return [];
     const remaining = getProfiles(store).filter((p) => p.id !== profileId);
-    store.setItem(PROFILES_KEY, JSON.stringify(remaining));
 
-    // Purge profile-scoped favorites, resume, and IndexedDB cache so no credentials remain
+    // Purge profile-scoped maps using Clone + Write + Invalidate before removing profile entry
     const allFavs = readAllScoped(store, FAVORITES_KEY);
     if (allFavs[profileId]) {
-        delete allFavs[profileId];
-        store.setItem(FAVORITES_KEY, JSON.stringify(allFavs));
-        invalidateScopedCache(store, FAVORITES_KEY);
+        const nextFavs = { ...allFavs };
+        delete nextFavs[profileId];
+        writeAllScoped(store, FAVORITES_KEY, nextFavs);
     }
     const allResumes = readAllScoped(store, RESUME_KEY);
     if (allResumes[profileId]) {
-        delete allResumes[profileId];
-        store.setItem(RESUME_KEY, JSON.stringify(allResumes));
-        invalidateScopedCache(store, RESUME_KEY);
+        const nextResumes = { ...allResumes };
+        delete nextResumes[profileId];
+        writeAllScoped(store, RESUME_KEY, nextResumes);
     }
     const allRecents = readAllScoped(store, RECENT_CHANNELS_KEY);
     if (allRecents[profileId]) {
-        delete allRecents[profileId];
-        store.setItem(RECENT_CHANNELS_KEY, JSON.stringify(allRecents));
-        invalidateScopedCache(store, RECENT_CHANNELS_KEY);
+        const nextRecents = { ...allRecents };
+        delete nextRecents[profileId];
+        writeAllScoped(store, RECENT_CHANNELS_KEY, nextRecents);
     }
     const allParental = readAllScoped(store, PARENTAL_KEY);
     if (allParental[profileId]) {
-        delete allParental[profileId];
-        store.setItem(PARENTAL_KEY, JSON.stringify(allParental));
-        invalidateScopedCache(store, PARENTAL_KEY);
+        const nextParental = { ...allParental };
+        delete nextParental[profileId];
+        writeAllScoped(store, PARENTAL_KEY, nextParental);
     }
+
+    store.setItem(PROFILES_KEY, JSON.stringify(remaining));
     deleteCachedCatalog(profileId).catch(() => {});
 
     if (getActiveProfileId(store) === profileId) {

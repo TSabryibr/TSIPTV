@@ -211,12 +211,16 @@ export function renderLiveView(container, ctx) {
         });
         const favBtn = detail.querySelector("#btn-fav-live");
         favBtn.addEventListener("click", () => {
-            const added = toggleFavorite("live", activeChannel.id);
-            favBtn.textContent = added ? t("removeFavorite") : t("addFavorite");
-            updateFavoriteBadgeInPlace(activeChannel.id, added);
-            if (selectedCatId === "favorites" && !added) {
-                activeChannel = null;
-                renderChannelListOnly(false);
+            try {
+                const added = toggleFavorite("live", activeChannel.id);
+                favBtn.textContent = added ? t("removeFavorite") : t("addFavorite");
+                updateFavoriteBadgeInPlace(activeChannel.id, added);
+                if (selectedCatId === "favorites" && !added) {
+                    activeChannel = null;
+                    renderChannelListOnly(false);
+                }
+            } catch {
+                ctx.showToast(t("storageFull"));
             }
         });
         loadEpgFor(activeChannel);
@@ -342,8 +346,12 @@ export function renderLiveView(container, ctx) {
         if (lockBtn) {
             lockBtn.addEventListener("click", () => {
                 requireCurrentPin(ctx, () => {
-                    toggleCategoryLock(selectedCatId);
-                    render();
+                    try {
+                        toggleCategoryLock(selectedCatId);
+                        render();
+                    } catch {
+                        ctx.showToast(t("storageFull"));
+                    }
                 });
             });
         }
