@@ -202,8 +202,10 @@ export class QrPairingSession {
                 }
                 const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
                 this.abortController = controller;
+                let timedOut = false;
                 const reqTimeout = controller
                     ? setTimeout(() => {
+                          timedOut = true;
                           controller.abort();
                       }, 25000)
                     : null;
@@ -213,13 +215,13 @@ export class QrPairingSession {
                         signal: controller ? controller.signal : undefined
                     });
                     if (!res.ok) {
-                        await new Promise((r) => setTimeout(r, 2000));
+                        await new Promise((r) => setTimeout(r, 1500));
                         continue;
                     }
                     raw = await res.text();
                 } catch {
                     if (!this.running) return;
-                    await new Promise((r) => setTimeout(r, 1500));
+                    await new Promise((r) => setTimeout(r, timedOut ? 50 : 1500));
                     continue;
                 } finally {
                     if (reqTimeout) clearTimeout(reqTimeout);
@@ -243,7 +245,10 @@ export class QrPairingSession {
                     }
                     return;
                 }
-                if (!decrypted) continue;
+                if (!decrypted) {
+                    this.onProgress && this.onProgress("Could not decrypt pairing data. Please scan the current QR code.", { decryptError: true });
+                    continue;
+                }
                 const step = this.accumulator.push(decrypted);
                 if (step.status === "complete") {
                     if (!this.running || this.isExpired()) {
