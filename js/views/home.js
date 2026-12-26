@@ -46,6 +46,7 @@ export function renderHomeView(container, ctx) {
                 <button id="btn-search" class="btn btn-secondary btn-sm" data-focusable>🔍 ${escapeHtml(t("globalSearch"))}</button>
                 <button id="btn-lang" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("languageBtn"))}</button>
                 <button id="btn-reload" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("reloadPlaylist"))}</button>
+                <button id="btn-app-settings" class="btn btn-secondary btn-sm" data-focusable>⚙️ ${escapeHtml(t("settingsTitle"))}</button>
                 <button id="btn-settings" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("playlistSettings"))}</button>
             </div>
         </div>
@@ -119,6 +120,7 @@ export function renderHomeView(container, ctx) {
     container.querySelector("#card-vod").addEventListener("click", () => ctx.navigate("vod"));
     container.querySelector("#card-series").addEventListener("click", () => ctx.navigate("series"));
     container.querySelector("#card-setup").addEventListener("click", () => ctx.navigate("welcome"));
+    container.querySelector("#btn-app-settings").addEventListener("click", () => ctx.navigate("settings"));
     container.querySelector("#btn-settings").addEventListener("click", () => {
         requireCurrentPin(ctx, () => ctx.navigate("setup"), null, {
             title: t("playlistSettings"),

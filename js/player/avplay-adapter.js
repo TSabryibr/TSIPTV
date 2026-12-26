@@ -1,3 +1,5 @@
+import { DISPLAY_MODES, getSettings, updateSettings } from "../api/settings-store.js";
+
 /**
  * Video playback adapter supporting Samsung Tizen AVPlay with HTML5 <video> fallback.
  */
@@ -39,12 +41,28 @@ export class AvPlayAdapter {
             width: window.innerWidth || 1920,
             height: window.innerHeight || 1080
         };
+        const mode = getSettings().displayMode || "PLAYER_DISPLAY_MODE_LETTER_BOX";
         try {
             window.webapis.avplay.setDisplayRect(rect.x, rect.y, rect.width, rect.height);
-            window.webapis.avplay.setDisplayMethod("PLAYER_DISPLAY_MODE_LETTER_BOX");
+            window.webapis.avplay.setDisplayMethod(mode);
         } catch {
             // Ignore if unsupported
         }
+    }
+
+    cycleDisplayMode() {
+        const cur = getSettings().displayMode;
+        const idx = DISPLAY_MODES.indexOf(cur);
+        const next = DISPLAY_MODES[(idx + 1) % DISPLAY_MODES.length];
+        updateSettings({ displayMode: next });
+        if (this.isTizen) {
+            try {
+                window.webapis.avplay.setDisplayMethod(next);
+            } catch {
+                // Ignore
+            }
+        }
+        return next;
     }
 
     openAndPlay(url, startPositionMs = 0, customRect = null) {
@@ -88,7 +106,8 @@ export class AvPlayAdapter {
             avplay.open(url);
             this._applyDisplayRect();
             try {
-                avplay.setTimeoutForBuffering(10);
+                const timeoutSec = Number(getSettings().bufferTimeoutSec) || 10;
+                avplay.setTimeoutForBuffering(timeoutSec);
             } catch {
                 // Ignore if unsupported
             }

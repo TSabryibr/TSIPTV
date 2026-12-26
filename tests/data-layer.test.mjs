@@ -416,3 +416,17 @@ test("buildCatchupStreamUrl formats Xtream timeshift URL and getDemoCatalog load
     assert.ok(demo.movies.length >= 2);
     assert.deepEqual(demo, getDemoCatalog());
 });
+
+import { DEFAULT_SETTINGS, getSettings, updateSettings } from "../js/api/settings-store.js";
+
+test("settings-store persists and merges defaults", () => {
+    const storage = createMemoryStorage();
+    assert.deepEqual(getSettings(storage), DEFAULT_SETTINGS);
+
+    const updated = updateSettings({ autoLoadLast: true, liveFormat: "ts", epgOffsetHours: 2 }, storage);
+    assert.equal(updated.autoLoadLast, true);
+    assert.equal(updated.liveFormat, "ts");
+    assert.equal(updated.epgOffsetHours, 2);
+    assert.equal(updated.bufferTimeoutSec, 10);
+    assert.deepEqual(getSettings(storage), updated);
+});

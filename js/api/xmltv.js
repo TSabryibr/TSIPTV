@@ -1,3 +1,5 @@
+import { getSettings } from "./settings-store.js";
+
 function decodeXmlEntities(str) {
     if (!str) return "";
     return str
@@ -82,10 +84,12 @@ export function parseXmltv(xmlText, nowSec = Math.floor(Date.now() / 1000)) {
 
 export function getXmltvNowNext(epgMap, tvgId, nowSec = Math.floor(Date.now() / 1000)) {
     if (!epgMap || !tvgId) return { now: null, next: null, listings: [] };
+    const offsetSec = (Number(getSettings().epgOffsetHours) || 0) * 3600;
+    const adjustedNow = nowSec - offsetSec;
     const list = epgMap.get(tvgId) || [];
     if (list.length === 0) return { now: null, next: null, listings: [] };
-    let idx = list.findIndex((p) => p.startTimestamp <= nowSec && (p.stopTimestamp === 0 || nowSec < p.stopTimestamp));
-    if (idx < 0) idx = list.findIndex((p) => p.startTimestamp >= nowSec);
+    let idx = list.findIndex((p) => p.startTimestamp <= adjustedNow && (p.stopTimestamp === 0 || adjustedNow < p.stopTimestamp));
+    if (idx < 0) idx = list.findIndex((p) => p.startTimestamp >= adjustedNow);
     if (idx < 0) idx = 0;
     return {
         now: list[idx] || null,

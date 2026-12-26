@@ -242,6 +242,17 @@ export function removeResumeProgress(itemId, storage = null, profileId = null) {
     store.setItem(RESUME_KEY, JSON.stringify(all));
 }
 
+export function clearResumeHistory(storage = null, profileId = null) {
+    const store = getStorage(storage);
+    if (!store) return;
+    const scope = resolveProfileScope(store, profileId);
+    const all = readAllScoped(store, RESUME_KEY);
+    if (all[scope]) {
+        delete all[scope];
+        store.setItem(RESUME_KEY, JSON.stringify(all));
+    }
+}
+
 export function getFavoritesMap(storage = null, profileId = null) {
     const store = getStorage(storage);
     if (!store) return { live: {}, vod: {}, series: {} };

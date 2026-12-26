@@ -1,4 +1,5 @@
 import { PlaylistStore, getActiveProfileId, getPlaylistConfig, savePlaylistConfig } from "./api/playlist-store.js";
+import { getSettings } from "./api/settings-store.js";
 import { applyDocumentDirection, getLanguage, setLanguage, t } from "./i18n.js";
 import { FocusManager } from "./nav/focus-manager.js";
 import { AvPlayAdapter } from "./player/avplay-adapter.js";
@@ -9,6 +10,7 @@ import { renderVodView } from "./views/vod.js";
 import { renderSeriesView } from "./views/series.js";
 import { renderPlayerView } from "./views/player.js";
 import { renderSearchView } from "./views/search.js";
+import { renderSettingsView } from "./views/settings.js";
 import { renderWelcomeView } from "./views/welcome.js";
 
 const TIZEN_KEYS = [
@@ -97,7 +99,7 @@ class App {
 
         this.focus.clearScopes();
         this.currentView = viewName;
-        if (viewName === "home" || viewName === "live" || viewName === "vod" || viewName === "series" || viewName === "search") {
+        if (viewName === "home" || viewName === "live" || viewName === "vod" || viewName === "series" || viewName === "search" || viewName === "settings") {
             this.lastBrowseView = viewName;
         }
 
@@ -115,6 +117,8 @@ class App {
             renderSeriesView(this.root, this);
         } else if (viewName === "search") {
             renderSearchView(this.root, this);
+        } else if (viewName === "settings") {
+            renderSettingsView(this.root, this);
         }
     }
 
@@ -151,7 +155,7 @@ class App {
             this.playerController.onRemoteKey("back");
             return;
         }
-        if (this.currentView === "live" || this.currentView === "vod" || this.currentView === "series" || this.currentView === "search") {
+        if (this.currentView === "live" || this.currentView === "vod" || this.currentView === "series" || this.currentView === "search" || this.currentView === "settings") {
             this.navigate("home");
             return;
         }
@@ -335,6 +339,35 @@ class App {
     }
 
     async _bootSequence() {
+        const settings = getSettings();
+        const saved = getPlaylistConfig();
+        if (settings.autoLoadLast && saved) {
+            try {
+                const cached = await this.store.loadCached(saved);
+                if (cached) {
+                    this.store.config = saved;
+                    this.navigate("home");
+                    const openedId = saved.id;
+                    const bgStore = new PlaylistStore();
+                    bgStore
+                        .loadFromConfig(saved)
+                        .then((fresh) => {
+                            if (getActiveProfileId() !== openedId) return;
+                            this.store.data = fresh;
+                            this.store.config = saved;
+                            if (this.currentView === "home") this.navigate("home");
+                        })
+                        .catch(() => {});
+                    return;
+                }
+                await this.store.loadFromConfig(saved);
+                this.store.config = saved;
+                this.navigate("home");
+                return;
+            } catch {
+                // Fall back to welcome screen if auto-load fails
+            }
+        }
         this.navigate("welcome");
     }
 

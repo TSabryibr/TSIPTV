@@ -414,6 +414,7 @@ export function renderPlayerView(container, ctx, media) {
                         ${isLive ? `<button id="btn-epg-guide" class="btn btn-secondary" data-focusable>${escapeHtml(t("epgGuide"))}</button>` : ""}
                         <button id="btn-audio" class="btn btn-secondary" data-focusable>${escapeHtml(t("audioTrack"))}</button>
                         <button id="btn-sub" class="btn btn-secondary" data-focusable>${escapeHtml(t("subtitles"))}</button>
+                        <button id="btn-aspect" class="btn btn-secondary" data-focusable>${escapeHtml(t("aspectRatio"))}</button>
                     </div>
                     ${
                         recentChannels.length > 0
@@ -505,6 +506,18 @@ export function renderPlayerView(container, ctx, media) {
             subtitleIdx = (subtitleIdx + 1) % tracks.length;
             ctx.player.selectTrack("TEXT", tracks[subtitleIdx].index);
             ctx.showToast(`Subtitle ${subtitleIdx + 1}/${tracks.length}`);
+        });
+
+        container.querySelector("#btn-aspect").addEventListener("click", () => {
+            showOsd();
+            const next = ctx.player.cycleDisplayMode();
+            const label =
+                next === "PLAYER_DISPLAY_MODE_FULL_SCREEN"
+                    ? t("displayFill")
+                    : next === "PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO"
+                      ? t("displayAuto")
+                      : t("displayFit");
+            ctx.showToast(`${t("aspectRatio")}: ${label}`);
         });
 
         const retryBtn = container.querySelector("#btn-retry");

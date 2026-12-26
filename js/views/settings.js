@@ -1,0 +1,194 @@
+import { deleteCachedCatalog } from "../api/catalog-cache.js";
+import {
+    clearResumeHistory,
+    getActiveProfileId,
+    getParentalConfig,
+    setParentalPin
+} from "../api/playlist-store.js";
+import { DISPLAY_MODES, getSettings, updateSettings } from "../api/settings-store.js";
+import { t } from "../i18n.js";
+import { escapeHtml } from "../utils/html.js";
+import { requireCurrentPin } from "./pin-modal.js";
+
+const BUFFER_OPTIONS = [5, 10, 20];
+
+function displayModeLabel(mode) {
+    if (mode === "PLAYER_DISPLAY_MODE_FULL_SCREEN") return t("displayFill");
+    if (mode === "PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO") return t("displayAuto");
+    return t("displayFit");
+}
+
+function formatOffset(hours) {
+    const n = Number(hours) || 0;
+    return n > 0 ? `+${n}h` : `${n}h`;
+}
+
+export function renderSettingsView(container, ctx) {
+    function render(focusSelector = null) {
+        const s = getSettings();
+        const profileId = (ctx.store.config && ctx.store.config.id) || getActiveProfileId();
+        const pinSet = Boolean(getParentalConfig(null, profileId).pin);
+
+        container.innerHTML = `
+            <div class="top-bar">
+                <div class="brand">
+                    <button id="btn-back" class="btn btn-secondary btn-sm" data-focusable data-autofocus="true">${escapeHtml(t("back"))}</button>
+                    <span>${escapeHtml(t("settingsTitle"))}</span>
+                </div>
+                <div class="top-actions">
+                    <button id="btn-lang" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("languageBtn"))}</button>
+                </div>
+            </div>
+            <div class="home-content" style="gap:24px;">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;">
+                    <div class="panel" style="gap:16px;padding:28px;">
+                        <h2 class="panel-title" style="font-size:26px;">${escapeHtml(t("settingsPlayback"))}</h2>
+
+                        <button id="btn-display-mode" class="channel-row" style="justify-content:space-between;" data-focusable>
+                            <span>${escapeHtml(t("displayMode"))}</span>
+                            <span class="brand-badge">${escapeHtml(displayModeLabel(s.displayMode))}</span>
+                        </button>
+
+                        <button id="btn-live-format" class="channel-row" style="justify-content:space-between;" data-focusable>
+                            <span>${escapeHtml(t("preferredLiveFormat"))}</span>
+                            <span class="brand-badge">${escapeHtml(s.liveFormat === "ts" ? "MPEG-TS (.ts)" : "HLS (.m3u8)")}</span>
+                        </button>
+
+                        <button id="btn-buffer-timeout" class="channel-row" style="justify-content:space-between;" data-focusable>
+                            <span>${escapeHtml(t("bufferTimeout"))}</span>
+                            <span class="brand-badge">${escapeHtml(`${s.bufferTimeoutSec}s`)}</span>
+                        </button>
+                    </div>
+
+                    <div class="panel" style="gap:16px;padding:28px;">
+                        <h2 class="panel-title" style="font-size:26px;">${escapeHtml(t("settingsStartupEpg"))}</h2>
+
+                        <button id="btn-auto-load" class="channel-row" style="justify-content:space-between;" data-focusable>
+                            <span>${escapeHtml(t("autoLoadLast"))}</span>
+                            <span class="brand-badge">${escapeHtml(s.autoLoadLast ? t("enabled") : t("disabled"))}</span>
+                        </button>
+
+                        <div class="channel-row" style="justify-content:space-between;">
+                            <span>${escapeHtml(t("epgOffset"))}</span>
+                            <div style="display:flex;align-items:center;gap:10px;">
+                                <button id="btn-epg-minus" class="btn btn-secondary btn-sm" data-focusable>−</button>
+                                <span class="brand-badge" style="min-width:68px;text-align:center;">${escapeHtml(formatOffset(s.epgOffsetHours))}</span>
+                                <button id="btn-epg-plus" class="btn btn-secondary btn-sm" data-focusable>+</button>
+                            </div>
+                        </div>
+
+                        <div class="channel-row" style="justify-content:space-between;">
+                            <span>${escapeHtml(t("parentalPin"))}</span>
+                            <div style="display:flex;align-items:center;gap:10px;">
+                                <span style="color:${pinSet ? "var(--accent)" : "var(--text-muted)"};font-size:18px;">${escapeHtml(pinSet ? t("pinIsSet") : t("pinNotSet"))}</span>
+                                <button id="btn-pin-action" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(pinSet ? t("changePinTitle") : t("setPinTitle"))}</button>
+                                ${pinSet ? `<button id="btn-pin-remove" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("removePin"))}</button>` : ""}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel" style="gap:16px;padding:28px;">
+                    <h2 class="panel-title" style="font-size:26px;">${escapeHtml(t("settingsStoragePrivacy"))}</h2>
+                    <div style="display:flex;gap:16px;flex-wrap:wrap;">
+                        <button id="btn-clear-cache" class="btn btn-secondary" data-focusable>${escapeHtml(t("clearCache"))}</button>
+                        <button id="btn-clear-history" class="btn btn-secondary" data-focusable>${escapeHtml(t("clearHistory"))}</button>
+                    </div>
+                    <p style="color:var(--text-secondary);font-size:19px;line-height:1.5;">${escapeHtml(t("aboutPrivacy"))}</p>
+                </div>
+            </div>
+        `;
+
+        container.querySelector("#btn-back").addEventListener("click", () => ctx.navigate("home"));
+        container.querySelector("#btn-lang").addEventListener("click", () => {
+            ctx.toggleLanguage();
+            render("#btn-lang");
+        });
+
+        container.querySelector("#btn-display-mode").addEventListener("click", () => {
+            const idx = DISPLAY_MODES.indexOf(s.displayMode);
+            const next = DISPLAY_MODES[(idx + 1) % DISPLAY_MODES.length];
+            updateSettings({ displayMode: next });
+            render("#btn-display-mode");
+        });
+
+        container.querySelector("#btn-live-format").addEventListener("click", () => {
+            const next = s.liveFormat === "ts" ? "m3u8" : "ts";
+            updateSettings({ liveFormat: next });
+            render("#btn-live-format");
+        });
+
+        container.querySelector("#btn-buffer-timeout").addEventListener("click", () => {
+            const idx = BUFFER_OPTIONS.indexOf(Number(s.bufferTimeoutSec));
+            const next = BUFFER_OPTIONS[(idx + 1) % BUFFER_OPTIONS.length];
+            updateSettings({ bufferTimeoutSec: next });
+            render("#btn-buffer-timeout");
+        });
+
+        container.querySelector("#btn-auto-load").addEventListener("click", () => {
+            updateSettings({ autoLoadLast: !s.autoLoadLast });
+            render("#btn-auto-load");
+        });
+
+        container.querySelector("#btn-epg-minus").addEventListener("click", () => {
+            const next = Math.max(-12, (Number(s.epgOffsetHours) || 0) - 1);
+            updateSettings({ epgOffsetHours: next });
+            render("#btn-epg-minus");
+        });
+
+        container.querySelector("#btn-epg-plus").addEventListener("click", () => {
+            const next = Math.min(12, (Number(s.epgOffsetHours) || 0) + 1);
+            updateSettings({ epgOffsetHours: next });
+            render("#btn-epg-plus");
+        });
+
+        container.querySelector("#btn-pin-action").addEventListener("click", () => {
+            requireCurrentPin(
+                ctx,
+                () => {
+                    ctx.showToast(t("pinSaved"));
+                    render("#btn-pin-action");
+                },
+                profileId,
+                { mode: pinSet ? "change" : "set" }
+            );
+        });
+
+        const removeBtn = container.querySelector("#btn-pin-remove");
+        if (removeBtn) {
+            removeBtn.addEventListener("click", () => {
+                requireCurrentPin(
+                    ctx,
+                    () => {
+                        setParentalPin("", null, profileId);
+                        ctx.showToast(t("pinRemoved"));
+                        render("#btn-pin-action");
+                    },
+                    profileId,
+                    { title: t("removePinTitle"), prompt: t("removePinPrompt") }
+                );
+            });
+        }
+
+        container.querySelector("#btn-clear-cache").addEventListener("click", async () => {
+            if (profileId) {
+                await deleteCachedCatalog(profileId).catch(() => {});
+            }
+            ctx.showToast(t("cacheCleared"));
+        });
+
+        container.querySelector("#btn-clear-history").addEventListener("click", () => {
+            clearResumeHistory(null, profileId);
+            ctx.showToast(t("historyCleared"));
+        });
+
+        const targetEl = focusSelector ? container.querySelector(focusSelector) : null;
+        if (targetEl) {
+            ctx.focus.setFocus(targetEl);
+        } else {
+            ctx.focus.focusFirst(container);
+        }
+    }
+
+    render();
+}

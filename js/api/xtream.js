@@ -1,3 +1,5 @@
+import { getSettings } from "./settings-store.js";
+
 /**
  * Normalize an Xtream server base URL (trim trailing slashes).
  * @param {string} serverUrl
@@ -129,18 +131,23 @@ export async function loadXtreamPlaylist(config, fetchImpl = fetch) {
             series: Array.isArray(seriesCatsRaw) ? seriesCatsRaw.map(mapCat) : []
         },
         channels: Array.isArray(liveStreamsRaw)
-            ? liveStreamsRaw.map((ch) => ({
-                  id: `xt-live-${ch.stream_id}`,
-                  streamId: ch.stream_id,
-                  name: ch.name || "Channel",
-                  logo: ch.stream_icon || "",
-                  categoryId: String(ch.category_id || ""),
-                  tvArchive: Number(ch.tv_archive || 0) === 1,
-                  tvArchiveDuration: Number(ch.tv_archive_duration || 0),
-                  streamUrl: buildLiveStreamUrl(config, ch.stream_id, "m3u8"),
-                  fallbackUrl: buildLiveStreamUrl(config, ch.stream_id, "ts"),
-                  fallbackUrl2: buildLiveStreamUrl(config, ch.stream_id, "")
-              }))
+            ? liveStreamsRaw.map((ch) => {
+                  const preferTs = getSettings().liveFormat === "ts";
+                  const primaryExt = preferTs ? "ts" : "m3u8";
+                  const fallbackExt = preferTs ? "m3u8" : "ts";
+                  return {
+                      id: `xt-live-${ch.stream_id}`,
+                      streamId: ch.stream_id,
+                      name: ch.name || "Channel",
+                      logo: ch.stream_icon || "",
+                      categoryId: String(ch.category_id || ""),
+                      tvArchive: Number(ch.tv_archive || 0) === 1,
+                      tvArchiveDuration: Number(ch.tv_archive_duration || 0),
+                      streamUrl: buildLiveStreamUrl(config, ch.stream_id, primaryExt),
+                      fallbackUrl: buildLiveStreamUrl(config, ch.stream_id, fallbackExt),
+                      fallbackUrl2: buildLiveStreamUrl(config, ch.stream_id, "")
+                  };
+              })
             : [],
         movies: Array.isArray(vodStreamsRaw)
             ? vodStreamsRaw.map((m) => {
@@ -251,7 +258,8 @@ export async function loadXtreamVodInfo(config, vodId, fetchImpl = fetch) {
 
 function normalizeEpgListings(raw) {
     if (!Array.isArray(raw)) return { now: null, next: null, listings: [] };
-    const nowSec = Math.floor(Date.now() / 1000);
+    const offsetSec = (Number(getSettings().epgOffsetHours) || 0) * 3600;
+    const nowSec = Math.floor(Date.now() / 1000) - offsetSec;
     const listings = raw.map((item) => {
         const startTs = Number(item.start_timestamp || 0);
         const stopTs = Number(item.stop_timestamp || 0);
