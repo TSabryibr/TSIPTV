@@ -45,7 +45,7 @@ export class AvPlayAdapter {
             width: window.innerWidth || 1920,
             height: window.innerHeight || 1080
         };
-        const mode = getSettings().displayMode || "PLAYER_DISPLAY_MODE_LETTER_BOX";
+        const mode = this.getDisplayMode();
         try {
             window.webapis.avplay.setDisplayRect(rect.x, rect.y, rect.width, rect.height);
             window.webapis.avplay.setDisplayMethod(mode);

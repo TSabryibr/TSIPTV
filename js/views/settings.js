@@ -68,7 +68,7 @@ export function renderSettingsView(container, ctx) {
 
                         <button id="btn-display-mode" class="channel-row" style="justify-content:space-between;" data-focusable>
                             <span>${escapeHtml(t("displayMode"))}</span>
-                            <span class="brand-badge">${escapeHtml(displayModeLabel(s.displayMode))}</span>
+                            <span class="brand-badge">${escapeHtml(displayModeLabel(ctx.player ? ctx.player.getDisplayMode() : s.displayMode))}</span>
                         </button>
 
                         <button id="btn-live-format" class="channel-row" style="justify-content:space-between;" data-focusable>
@@ -153,9 +153,20 @@ export function renderSettingsView(container, ctx) {
         });
 
         container.querySelector("#btn-display-mode").addEventListener("click", () => {
-            const idx = DISPLAY_MODES.indexOf(s.displayMode);
-            const next = DISPLAY_MODES[(idx + 1) % DISPLAY_MODES.length];
-            updateSettings({ displayMode: next });
+            if (ctx.player && typeof ctx.player.cycleDisplayMode === "function") {
+                const res = ctx.player.cycleDisplayMode();
+                if (res && res.saved === false) {
+                    ctx.showToast(t("storageFull"));
+                }
+            } else {
+                const idx = DISPLAY_MODES.indexOf(s.displayMode);
+                const next = DISPLAY_MODES[(idx + 1) % DISPLAY_MODES.length];
+                try {
+                    updateSettings({ displayMode: next });
+                } catch {
+                    ctx.showToast(t("storageFull"));
+                }
+            }
             render("#btn-display-mode");
         });
 

@@ -762,6 +762,7 @@ test("AvPlayAdapter.getVideoSize uses stream dimensions instead of display rect 
         innerHeight: 1080,
         webapis: {
             avplay: {
+                setDisplayRect() {},
                 setDisplayMethod(m) { appliedMethod = m; },
                 getCurrentStreamInfo() { return streamInfo; },
                 getTotalTrackInfo() { return []; }
@@ -784,5 +785,26 @@ test("AvPlayAdapter.getVideoSize uses stream dimensions instead of display rect 
     assert.equal(appliedMethod, "PLAYER_DISPLAY_MODE_FULL_SCREEN");
     assert.deepEqual(res, { mode: "PLAYER_DISPLAY_MODE_FULL_SCREEN", saved: false });
     assert.equal(adapter.getDisplayMode(), "PLAYER_DISPLAY_MODE_FULL_SCREEN");
+
+    // Re-applying display rect uses sessionDisplayMode rather than old saved/default setting
+    appliedMethod = null;
+    adapter._applyDisplayRect();
+    assert.equal(appliedMethod, "PLAYER_DISPLAY_MODE_FULL_SCREEN");
+
+    // Cycling rotates from current sessionDisplayMode (FULL_SCREEN -> AUTO_ASPECT_RATIO)
+    const cycled = adapter.cycleDisplayMode();
+    assert.equal(appliedMethod, "PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO");
+    assert.deepEqual(cycled, { mode: "PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO", saved: false });
+
+    // When storage works, getDisplayMode() and saved setting match
+    const mem = new Map();
+    globalThis.localStorage = {
+        getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+        setItem: (k, v) => mem.set(k, String(v))
+    };
+    const okRes = adapter.setDisplayMode("PLAYER_DISPLAY_MODE_LETTER_BOX");
+    assert.deepEqual(okRes, { mode: "PLAYER_DISPLAY_MODE_LETTER_BOX", saved: true });
+    assert.equal(adapter.getDisplayMode(), "PLAYER_DISPLAY_MODE_LETTER_BOX");
+    assert.equal(JSON.parse(mem.get("tsiptv.settings")).displayMode, "PLAYER_DISPLAY_MODE_LETTER_BOX");
     delete globalThis.localStorage;
 });

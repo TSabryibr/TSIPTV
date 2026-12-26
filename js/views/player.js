@@ -438,7 +438,7 @@ export function renderPlayerView(container, ctx, media) {
                     <div style="font-size:18px;color:var(--accent);font-weight:700;">${escapeHtml(t("sectionPicture"))}</div>
                     <button id="btn-pset-aspect" class="channel-row" style="justify-content:space-between;" data-focusable>
                         <span>${escapeHtml(t("displayMode"))}</span>
-                        <span class="brand-badge">${escapeHtml(displayModeLabel(s.displayMode))}</span>
+                        <span class="brand-badge">${escapeHtml(displayModeLabel(ctx.player.getDisplayMode()))}</span>
                     </button>
 
                     <div style="font-size:18px;color:var(--accent);font-weight:700;">${escapeHtml(t("sectionAudio"))}</div>
@@ -950,7 +950,7 @@ export function renderPlayerView(container, ctx, media) {
                         ${isLive ? `<button id="btn-ch-prev" class="btn btn-secondary" data-focusable>${escapeHtml(t("prevChannel"))}</button>` : ""}
                         ${isLive ? `<button id="btn-ch-next" class="btn btn-secondary" data-focusable>${escapeHtml(t("nextChannel"))}</button>` : ""}
                         ${isLive ? `<button id="btn-epg-guide" class="btn btn-secondary" data-focusable>${escapeHtml(t("epgGuide"))}</button>` : ""}
-                        <button id="btn-aspect" class="btn btn-secondary" data-focusable>${escapeHtml(`${t("aspectRatio")}: ${displayModeLabel(s.displayMode)}`)}</button>
+                        <button id="btn-aspect" class="btn btn-secondary" data-focusable>${escapeHtml(`${t("aspectRatio")}: ${displayModeLabel(ctx.player.getDisplayMode())}`)}</button>
                         <button id="btn-player-settings" class="btn btn-secondary" data-focusable>⚙️ ${escapeHtml(t("playbackSettings"))}</button>
                     </div>
                     ${
