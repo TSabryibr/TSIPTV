@@ -193,6 +193,10 @@
     border-radius: 10px;
 }
 
+.player-subtitle-inner:empty {
+    display: none;
+}
+
 .player-subtitle-overlay.sub-bg-dark .player-subtitle-inner {
     background: rgba(7, 9, 14, 0.78);
 }
