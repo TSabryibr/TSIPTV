@@ -264,6 +264,10 @@ export function renderSettingsView(container, ctx) {
         const removeBtn = container.querySelector("#btn-pin-remove");
         if (removeBtn) {
             removeBtn.addEventListener("click", () => {
+                if (ctx.store.config && ctx.store.config.isKidsMode) {
+                    ctx.showToast(t("kidsDisableBeforePinRemove"));
+                    return;
+                }
                 requireCurrentPin(
                     ctx,
                     () => {
@@ -271,8 +275,12 @@ export function renderSettingsView(container, ctx) {
                             setParentalPin("", null, profileId);
                             ctx.showToast(t("pinRemoved"));
                             render("#btn-pin-action");
-                        } catch {
-                            ctx.showToast(t("storageFull"));
+                        } catch (err) {
+                            ctx.showToast(
+                                err && err.message === "KIDS_MODE_PIN_REQUIRED"
+                                    ? t("kidsDisableBeforePinRemove")
+                                    : t("storageFull")
+                            );
                         }
                     },
                     profileId,

@@ -317,6 +317,10 @@ export function renderSetupView(container, ctx, params = {}) {
             pinBtn.addEventListener("click", () => {
                 const pinVal = container.querySelector("#inp-parental-pin").value.trim();
                 const pinProfileId = saved.id || getActiveProfileId();
+                if (!pinVal && (isKidsMode || (saved && saved.isKidsMode))) {
+                    ctx.showToast(t("kidsDisableBeforePinRemove"));
+                    return;
+                }
                 requireCurrentPin(
                     ctx,
                     () => {
@@ -324,8 +328,12 @@ export function renderSetupView(container, ctx, params = {}) {
                             setParentalPin(pinVal, null, pinProfileId);
                             ctx.showToast(pinVal ? t("pinSaved") : t("pinRemoved"));
                             render();
-                        } catch {
-                            ctx.showToast(t("storageFull"));
+                        } catch (err) {
+                            ctx.showToast(
+                                err && err.message === "KIDS_MODE_PIN_REQUIRED"
+                                    ? t("kidsDisableBeforePinRemove")
+                                    : t("storageFull")
+                            );
                         }
                     },
                     pinProfileId,
@@ -338,6 +346,10 @@ export function renderSetupView(container, ctx, params = {}) {
         if (removePinBtn) {
             removePinBtn.addEventListener("click", () => {
                 const pinProfileId = saved.id || getActiveProfileId();
+                if (isKidsMode || (saved && saved.isKidsMode)) {
+                    ctx.showToast(t("kidsDisableBeforePinRemove"));
+                    return;
+                }
                 requireCurrentPin(
                     ctx,
                     () => {
@@ -345,8 +357,12 @@ export function renderSetupView(container, ctx, params = {}) {
                             setParentalPin("", null, pinProfileId);
                             ctx.showToast(t("pinRemoved"));
                             render();
-                        } catch {
-                            ctx.showToast(t("storageFull"));
+                        } catch (err) {
+                            ctx.showToast(
+                                err && err.message === "KIDS_MODE_PIN_REQUIRED"
+                                    ? t("kidsDisableBeforePinRemove")
+                                    : t("storageFull")
+                            );
                         }
                     },
                     pinProfileId,

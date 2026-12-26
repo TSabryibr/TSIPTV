@@ -14,66 +14,72 @@ export function renderWelcomeView(container, ctx) {
     let loadingId = null;
     let errorMsg = "";
 
-    function confirmDeleteProfile(profile) {
-        requireCurrentPin(
-            ctx,
-            () => {
-                const backdrop = document.createElement("div");
-                backdrop.className = "modal-backdrop";
-                backdrop.setAttribute("data-focus-scope", "true");
-                backdrop.innerHTML = `
-                    <div class="modal-card" style="width:640px;flex-direction:column;gap:20px;">
-                        <h2 style="font-size:32px;font-weight:700;">${escapeHtml(t("deleteProfile"))}?</h2>
-                        <p style="color:var(--text-secondary);font-size:22px;">
-                            ${escapeHtml(t("deleteConfirmPrompt", { name: profile.name }))}
-                        </p>
-                        <div style="display:flex;gap:14px;">
-                            <button id="btn-del-yes" class="btn btn-primary" style="background:var(--danger);color:#fff;" data-focusable>${escapeHtml(t("deleteProfile"))}</button>
-                            <button id="btn-del-no" class="btn btn-secondary" data-focusable data-autofocus="true">${escapeHtml(t("close"))}</button>
-                        </div>
-                    </div>
-                `;
-                const close = () => {
-                    backdrop.remove();
-                    ctx.focus.popScope();
-                };
-                backdrop.querySelector("#btn-del-yes").addEventListener("click", () => {
-                    backdrop.remove();
-                    ctx.focus.popScope();
-                    try {
-                        deleteProfile(profile.id);
-                        if (ctx.store.config && ctx.store.config.id === profile.id) {
-                            if (ctx.clearActiveStore) ctx.clearActiveStore();
-                            else ctx.store.config = null;
-                        }
-                    } catch {
-                        errorMsg = t("storageFull");
-                    }
-                    render();
-                });
-                backdrop.querySelector("#btn-del-no").addEventListener("click", close);
-                document.body.appendChild(backdrop);
-                ctx.focus.pushScope(backdrop);
-            },
-            profile.id,
-            { title: t("deleteProfile"), prompt: t("enterPinForDelete") }
-        );
-    }
-
-    async function openProfile(profile) {
-        if (loadingId) return;
+    function requireKidsExitPin(onAllowed, targetProfileId = null) {
         const activeId = getActiveProfileId();
         const activeProf = getProfiles().find((p) => p.id === activeId);
-        if (activeProf && activeProf.isKidsMode && activeProf.id !== profile.id) {
+        if (activeProf && activeProf.isKidsMode && activeProf.id !== targetProfileId) {
             requireCurrentPin(
                 ctx,
-                () => openProfileCore(profile),
+                onAllowed,
                 activeProf.id,
                 { title: t("kidsModeLabel"), prompt: t("enterPinForSettings") }
             );
             return;
         }
-        await openProfileCore(profile);
+        onAllowed();
+    }
+
+    function confirmDeleteProfile(profile) {
+        requireKidsExitPin(() => {
+            requireCurrentPin(
+                ctx,
+                () => {
+                    const backdrop = document.createElement("div");
+                    backdrop.className = "modal-backdrop";
+                    backdrop.setAttribute("data-focus-scope", "true");
+                    backdrop.innerHTML = `
+                        <div class="modal-card" style="width:640px;flex-direction:column;gap:20px;">
+                            <h2 style="font-size:32px;font-weight:700;">${escapeHtml(t("deleteProfile"))}?</h2>
+                            <p style="color:var(--text-secondary);font-size:22px;">
+                                ${escapeHtml(t("deleteConfirmPrompt", { name: profile.name }))}
+                            </p>
+                            <div style="display:flex;gap:14px;">
+                                <button id="btn-del-yes" class="btn btn-primary" style="background:var(--danger);color:#fff;" data-focusable>${escapeHtml(t("deleteProfile"))}</button>
+                                <button id="btn-del-no" class="btn btn-secondary" data-focusable data-autofocus="true">${escapeHtml(t("close"))}</button>
+                            </div>
+                        </div>
+                    `;
+                    const close = () => {
+                        backdrop.remove();
+                        ctx.focus.popScope();
+                    };
+                    backdrop.querySelector("#btn-del-yes").addEventListener("click", () => {
+                        backdrop.remove();
+                        ctx.focus.popScope();
+                        try {
+                            deleteProfile(profile.id);
+                            if (ctx.store.config && ctx.store.config.id === profile.id) {
+                                if (ctx.clearActiveStore) ctx.clearActiveStore();
+                                else ctx.store.config = null;
+                            }
+                        } catch {
+                            errorMsg = t("storageFull");
+                        }
+                        render();
+                    });
+                    backdrop.querySelector("#btn-del-no").addEventListener("click", close);
+                    document.body.appendChild(backdrop);
+                    ctx.focus.pushScope(backdrop);
+                },
+                profile.id,
+                { title: t("deleteProfile"), prompt: t("enterPinForDelete") }
+            );
+        });
+    }
+
+    async function openProfile(profile) {
+        if (loadingId) return;
+        requireKidsExitPin(() => openProfileCore(profile), profile.id);
     }
 
     async function openProfileCore(profile) {
@@ -199,21 +205,25 @@ export function renderWelcomeView(container, ctx) {
         });
 
         container.querySelector("#btn-add-playlist").addEventListener("click", () => {
-            ctx.navigate("setup", { createNew: true });
+            requireKidsExitPin(() => {
+                ctx.navigate("setup", { createNew: true, _kidsPinVerified: true });
+            });
         });
 
-        container.querySelector("#btn-try-demo").addEventListener("click", async () => {
-            try {
-                await ctx.connectPlaylist({
-                    id: "demo-fta-profile",
-                    type: "demo",
-                    name: "Free Demo"
-                });
-                ctx.navigate("home");
-            } catch (err) {
-                errorMsg = err.message || "Failed to load demo";
-                render();
-            }
+        container.querySelector("#btn-try-demo").addEventListener("click", () => {
+            requireKidsExitPin(async () => {
+                try {
+                    await ctx.connectPlaylist({
+                        id: "demo-fta-profile",
+                        type: "demo",
+                        name: "Free Demo"
+                    });
+                    ctx.navigate("home");
+                } catch (err) {
+                    errorMsg = err.message || "Failed to load demo";
+                    render();
+                }
+            });
         });
 
         container.querySelectorAll("[data-open-idx]").forEach((btn) => {

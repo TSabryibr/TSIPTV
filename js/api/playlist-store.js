@@ -660,9 +660,16 @@ export function setParentalPin(pin, storage = null, profileId = null) {
     const store = getStorage(storage);
     if (!store) return;
     const scope = resolveProfileScope(store, profileId);
+    const hashed = hashPin(pin, scope);
+    if (!hashed) {
+        const prof = getProfileById(scope, store);
+        if (prof && prof.isKidsMode) {
+            throw new Error("KIDS_MODE_PIN_REQUIRED");
+        }
+    }
     const all = readAllScoped(store, PARENTAL_KEY);
     const prevCfg = all[scope] || { pin: "", lockedCategories: {} };
-    const nextCfg = { ...prevCfg, pin: hashPin(pin, scope) };
+    const nextCfg = { ...prevCfg, pin: hashed };
     writeAllScoped(store, PARENTAL_KEY, { ...all, [scope]: nextCfg });
 }
 

@@ -4,7 +4,7 @@ import {
     normalizePreferences
 } from "./catalog-preferences.js";
 import { getProfiles, invalidateAllScopedCaches, sanitizeHost } from "./playlist-store.js";
-import { DEFAULT_SETTINGS, getSettings, updateSettings, validateSettingsPatch } from "./settings-store.js";
+import { DEFAULT_SETTINGS, getSettings, validateSettingsPatch } from "./settings-store.js";
 
 export const BACKUP_VERSION = 1;
 export const MAX_BACKUP_CHARS = 512 * 1024;
@@ -84,6 +84,17 @@ function sanitizeResume(rawResume) {
                 poster: typeof entry.poster === "string" && /^https?:\/\//i.test(entry.poster) ? entry.poster.slice(0, 500) : "",
                 seriesId: isValidKey(entry.seriesId) ? entry.seriesId : null,
                 categoryId: isValidKey(entry.categoryId) ? entry.categoryId : null,
+                season:
+                    entry.season === undefined || entry.season === null || typeof entry.season === "object"
+                        ? null
+                        : String(entry.season).slice(0, 20),
+                episodeNum:
+                    entry.episodeNum !== undefined &&
+                    entry.episodeNum !== null &&
+                    typeof entry.episodeNum !== "object" &&
+                    Number.isFinite(Number(entry.episodeNum))
+                        ? Number(entry.episodeNum)
+                        : null,
                 positionMs: Math.max(0, Number(entry.positionMs) || 0),
                 durationMs: Math.max(0, Number(entry.durationMs) || 0),
                 updatedAt: Math.max(0, Number(entry.updatedAt) || 0)
@@ -340,19 +351,50 @@ export function applyBackup(data, { mode = "merge", storage = null } = {}) {
             nextPrefs[scope] = deepMergePrefs(curPrefs[scope], rawPref);
         }
 
-        nextSettings = null;
+        nextSettings = Object.keys(cleanSettings).length > 0 ? { ...getSettings(store), ...cleanSettings } : null;
     }
 
-    // Write prepared payloads
-    if (mode === "replace") {
-        store.setItem("tsiptv.settings", JSON.stringify(nextSettings));
-    } else if (Object.keys(cleanSettings).length > 0) {
-        updateSettings(cleanSettings, store);
+    const keys = [
+        "tsiptv.settings",
+        "tsiptv.favorites",
+        "tsiptv.resume",
+        "tsiptv.recentChannels",
+        PREFS_KEY
+    ];
+    const previousRaw = {};
+    for (const k of keys) {
+        previousRaw[k] = store.getItem(k);
     }
-    store.setItem("tsiptv.favorites", JSON.stringify(nextFavorites));
-    store.setItem("tsiptv.resume", JSON.stringify(nextResume));
-    store.setItem("tsiptv.recentChannels", JSON.stringify(nextRecents));
-    store.setItem(PREFS_KEY, JSON.stringify(nextPrefs));
-    invalidateAllScopedCaches(store);
-    invalidatePrefsCache(store);
+
+    const serializedWrites = [];
+    if (nextSettings) {
+        serializedWrites.push(["tsiptv.settings", JSON.stringify(nextSettings)]);
+    }
+    serializedWrites.push(["tsiptv.favorites", JSON.stringify(nextFavorites)]);
+    serializedWrites.push(["tsiptv.resume", JSON.stringify(nextResume)]);
+    serializedWrites.push(["tsiptv.recentChannels", JSON.stringify(nextRecents)]);
+    serializedWrites.push([PREFS_KEY, JSON.stringify(nextPrefs)]);
+
+    try {
+        for (const [k, val] of serializedWrites) {
+            store.setItem(k, val);
+        }
+        invalidateAllScopedCaches(store);
+        invalidatePrefsCache(store);
+    } catch (err) {
+        for (const k of keys) {
+            try {
+                if (previousRaw[k] === null || previousRaw[k] === undefined) {
+                    store.removeItem(k);
+                } else {
+                    store.setItem(k, previousRaw[k]);
+                }
+            } catch {
+                // Best-effort rollback
+            }
+        }
+        invalidateAllScopedCaches(store);
+        invalidatePrefsCache(store);
+        throw err;
+    }
 }

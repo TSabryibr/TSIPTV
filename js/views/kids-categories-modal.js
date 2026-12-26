@@ -28,9 +28,10 @@ export function openKidsCategoriesModal(ctx, { onDone } = {}) {
     };
 
     function getCategoriesForTab(tab) {
-        if (tab === "vod") return ctx.store.data.vodCategories || [];
-        if (tab === "series") return ctx.store.data.seriesCategories || [];
-        return ctx.store.data.liveCategories || [];
+        const categories = (ctx.store.data && ctx.store.data.categories) || {};
+        if (tab === "vod") return categories.vod || [];
+        if (tab === "series") return categories.series || [];
+        return categories.live || [];
     }
 
     function render(focusSel = null) {

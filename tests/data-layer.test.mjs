@@ -1047,3 +1047,68 @@ test("xmltv handles CDATA, past-only programmes returning null now/next, and URL
     const mismatch = await xmltvMod.loadXmltvEpg(url2, failFetch, 5000, "p1", staleStore);
     assert.equal(mismatch.size, 0);
 });
+
+test("backup preserves episode season and episodeNum in resume", () => {
+    const srcStorage = createMemoryStorage();
+    const p1 = saveProfile({ type: "xtream", name: "Series", serverUrl: "http://tv.test", username: "u", password: "p" }, srcStorage);
+    saveResumeProgress(
+        "ep-42",
+        { type: "episode", title: "Show • S2E5", seriesId: "ser-1", categoryId: "cat-1", season: "2", episodeNum: 5, positionMs: 120000, durationMs: 2400000 },
+        srcStorage,
+        p1.id
+    );
+
+    const json = exportBackup(srcStorage);
+    const { data } = parseAndValidateBackup(json);
+    const dstStorage = createMemoryStorage();
+    applyBackup(data, { mode: "replace", storage: dstStorage });
+
+    const restored = getResumeList(dstStorage, p1.id).find((r) => r.id === "ep-42");
+    assert.equal(restored.season, "2");
+    assert.equal(restored.episodeNum, 5);
+});
+
+test("applyBackup rolls back earlier writes when a later setItem fails", () => {
+    const map = new Map();
+    map.set("tsiptv.settings", JSON.stringify({ seekStepSec: 15 }));
+    map.set("tsiptv.favorites", JSON.stringify({ p1: { live: { "ch-orig": true } } }));
+    const failingStorage = {
+        getItem: (k) => (map.has(k) ? map.get(k) : null),
+        setItem: (k, v) => {
+            if (k === "tsiptv.resume") throw new Error("QuotaExceededError");
+            map.set(k, String(v));
+        },
+        removeItem: (k) => map.delete(k)
+    };
+
+    const incoming = {
+        version: 1,
+        exportedAt: Date.now(),
+        settings: { seekStepSec: 30 },
+        profiles: [],
+        favorites: { p1: { live: { "ch-new": true } } },
+        resume: { p1: { "vod-1": { id: "vod-1", type: "vod", title: "M", positionMs: 1000, durationMs: 5000, updatedAt: 10 } } },
+        recents: {},
+        catalogPreferences: {}
+    };
+    const { data } = parseAndValidateBackup(JSON.stringify(incoming));
+    assert.throws(() => applyBackup(data, { mode: "replace", storage: failingStorage }), /QuotaExceededError/);
+
+    assert.equal(JSON.parse(map.get("tsiptv.settings")).seekStepSec, 15);
+    assert.equal(JSON.parse(map.get("tsiptv.favorites")).p1.live["ch-orig"], true);
+    assert.equal(Boolean(JSON.parse(map.get("tsiptv.favorites")).p1.live["ch-new"]), false);
+    assert.equal(map.has("tsiptv.resume"), false);
+});
+
+test("setParentalPin refuses to clear PIN while profile is in Kids Mode", async () => {
+    const mod = await import("../js/api/playlist-store.js");
+    const storage = createMemoryStorage();
+    const p1 = mod.saveProfile({ type: "m3u", name: "Kids", m3uUrl: "http://a.test/1.m3u", isKidsMode: true }, storage);
+    mod.setParentalPin("1234", storage, p1.id);
+    assert.throws(() => mod.setParentalPin("", storage, p1.id), /KIDS_MODE_PIN_REQUIRED/);
+
+    // Once Kids Mode is turned off, clearing PIN succeeds
+    mod.saveProfile({ ...p1, isKidsMode: false }, storage);
+    mod.setParentalPin("", storage, p1.id);
+    assert.equal(mod.getParentalConfig(storage, p1.id).pin, "");
+});
