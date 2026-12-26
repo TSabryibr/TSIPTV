@@ -208,7 +208,7 @@ export function renderPlayerView(container, ctx, media) {
         const profileId = (ctx.store.config && ctx.store.config.id) || getActiveProfileId();
         const prefs = getCatalogPreferences(null, profileId);
         return currentMedia.channelList.filter(
-            (ch) => !isCategoryLocked(ch.categoryId) && !isItemHidden("live", ch.id, ch.categoryId, prefs)
+            (ch) => !isCategoryLocked(ch.categoryId) && !isItemHidden("live", ch.id, ch.categoryId, prefs, ctx.store.config)
         );
     };
 
@@ -921,7 +921,7 @@ export function renderPlayerView(container, ctx, media) {
                   return getRecentChannelIds()
                       .filter((id) => id !== currentMedia.id)
                       .map((id) => ctx.store.data.channels.find((c) => c.id === id))
-                      .filter((c) => c && !isCategoryLocked(c.categoryId) && !isItemHidden("live", c.id, c.categoryId, prefs))
+                      .filter((c) => c && !isCategoryLocked(c.categoryId) && !isItemHidden("live", c.id, c.categoryId, prefs, ctx.store.config))
                       .slice(0, 6);
               })()
             : [];

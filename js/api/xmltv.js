@@ -4,11 +4,33 @@ import { getSettings } from "./settings-store.js";
 function decodeXmlEntities(str) {
     if (!str) return "";
     return str
+        .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
         .replace(/&amp;/g, "&")
         .replace(/&lt;/g, "<")
         .replace(/&gt;/g, ">")
         .replace(/&quot;/g, '"')
         .replace(/&apos;/g, "'");
+}
+
+function cleanXmlText(str) {
+    if (!str) return "";
+    const unwrapped = str.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+    const decoded = decodeXmlEntities(unwrapped);
+    return decoded.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export function hashEpgUrl(url) {
+    const str = String(url || "").trim();
+    let h1 = 0x811c9dc5;
+    let h2 = 0x811c9dc5;
+    for (let i = 0; i < str.length; i += 1) {
+        const ch = str.charCodeAt(i);
+        h1 ^= ch;
+        h1 = Math.imul(h1, 0x01000193);
+        h2 ^= ch ^ (i & 0xff);
+        h2 = Math.imul(h2, 0x01000193);
+    }
+    return `${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`;
 }
 
 export function normalizeChannelName(name) {
@@ -96,8 +118,8 @@ export function parseXmltv(xmlText, nowSec = Math.floor(Date.now() / 1000)) {
         if (!channelId) continue;
 
         const entry = {
-            title: decodeXmlEntities(titleMatch ? titleMatch[1].trim() : ""),
-            description: decodeXmlEntities(descMatch ? descMatch[1].trim() : ""),
+            title: cleanXmlText(titleMatch ? titleMatch[1] : ""),
+            description: cleanXmlText(descMatch ? descMatch[1] : ""),
             start: formatHHMM(startTs),
             end: formatHHMM(stopTs),
             startTimestamp: startTs,
@@ -151,13 +173,29 @@ export function getXmltvNowNext(epgMapOrResult, channelOrTvgId, nowSec = Math.fl
               end: p.stopTimestamp ? formatHHMM(p.stopTimestamp + offsetSec) : p.end
           }));
 
-    let idx = list.findIndex((p) => p.startTimestamp <= adjustedNow && (p.stopTimestamp === 0 || adjustedNow < p.stopTimestamp));
-    if (idx < 0) idx = list.findIndex((p) => p.startTimestamp >= adjustedNow);
-    if (idx < 0) idx = 0;
+    const curIdx = list.findIndex((p) => p.startTimestamp <= adjustedNow && (p.stopTimestamp === 0 || adjustedNow < p.stopTimestamp));
+    if (curIdx >= 0) {
+        return {
+            now: formattedList[curIdx] || null,
+            next: formattedList[curIdx + 1] || null,
+            listings: formattedList,
+            stale
+        };
+    }
+
+    const nextIdx = list.findIndex((p) => p.startTimestamp > adjustedNow);
+    if (nextIdx >= 0) {
+        return {
+            now: null,
+            next: formattedList[nextIdx] || null,
+            listings: formattedList,
+            stale
+        };
+    }
 
     return {
-        now: formattedList[idx] || null,
-        next: formattedList[idx + 1] || null,
+        now: null,
+        next: null,
         listings: formattedList,
         stale
     };
@@ -165,9 +203,10 @@ export function getXmltvNowNext(epgMapOrResult, channelOrTvgId, nowSec = Math.fl
 
 const MAX_XMLTV_CHARS = 12 * 1024 * 1024;
 const XMLTV_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const STALE_EPG_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 const xmltvMemoryCache = new Map();
 
-export async function loadXmltvEpg(url, fetchImpl = fetch, timeoutMs = 20000, profileId = null) {
+export async function loadXmltvEpg(url, fetchImpl = fetch, timeoutMs = 20000, profileId = null, cacheApi = null) {
     const cleanUrl = String(url || "").trim();
     try {
         const u = new URL(cleanUrl);
@@ -175,6 +214,10 @@ export async function loadXmltvEpg(url, fetchImpl = fetch, timeoutMs = 20000, pr
     } catch {
         return new Map();
     }
+
+    const urlHash = hashEpgUrl(cleanUrl);
+    const readCache = cacheApi && cacheApi.getCachedEpg ? cacheApi.getCachedEpg : getCachedEpg;
+    const writeCache = cacheApi && cacheApi.setCachedEpg ? cacheApi.setCachedEpg : setCachedEpg;
 
     const cached = xmltvMemoryCache.get(cleanUrl);
     if (cached && Date.now() - cached.cachedAt < XMLTV_CACHE_TTL_MS) {
@@ -199,13 +242,19 @@ export async function loadXmltvEpg(url, fetchImpl = fetch, timeoutMs = 20000, pr
         if (profileId) {
             const entries = Array.from(map.entries());
             const nameIndex = map._nameIndex ? Array.from(map._nameIndex.entries()) : [];
-            setCachedEpg(profileId, { entries, nameIndex }).catch(() => {});
+            writeCache(profileId, { urlHash, entries, nameIndex }).catch(() => {});
         }
         return map;
     } catch {
         if (profileId) {
-            const idbCached = await getCachedEpg(profileId);
-            if (idbCached && idbCached.entries) {
+            const idbCached = await readCache(profileId);
+            if (
+                idbCached &&
+                idbCached.entries &&
+                idbCached.urlHash === urlHash &&
+                idbCached.cachedAt &&
+                Date.now() - idbCached.cachedAt <= STALE_EPG_MAX_AGE_MS
+            ) {
                 const map = new Map(idbCached.entries);
                 map._nameIndex = new Map(idbCached.nameIndex || []);
                 return { map, stale: true };

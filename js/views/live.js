@@ -48,7 +48,7 @@ export function renderLiveView(container, ctx) {
         return [
             { id: "all", name: t("allChannels") },
             { id: "favorites", name: `★ ${t("favorites")}` },
-            ...applyCategoryPreferences(rawCategories, "live", prefs, false)
+            ...applyCategoryPreferences(rawCategories, "live", prefs, false, ctx.store.config)
         ];
     }
 
@@ -56,7 +56,8 @@ export function renderLiveView(container, ctx) {
         const q = searchQuery.trim().toLowerCase();
         const prefs = getCatalogPreferences(null, profileId);
         return allChannels.filter((ch) => {
-            if (!showHidden && isItemHidden("live", ch.id, ch.categoryId, prefs)) return false;
+            if (!showHidden && isItemHidden("live", ch.id, ch.categoryId, prefs, ctx.store.config)) return false;
+            if (isKids && isItemHidden("live", ch.id, ch.categoryId, prefs, ctx.store.config)) return false;
             if (selectedCatId === "favorites") {
                 if (!isFavorite("live", ch.id) || isCategoryLocked(ch.categoryId)) return false;
             } else if (selectedCatId === "all") {
@@ -357,7 +358,8 @@ export function renderLiveView(container, ctx) {
                 </div>
                 <div class="top-actions">
                     ${!isKids ? `<button id="btn-manage-cats" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("manageCategories"))}</button>` : ""}
-                    ${!isKids && hiddenCount > 0 ? `<button id="btn-toggle-hidden" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(showHidden ? t("unhideAll") : t("showHiddenCount", { n: hiddenCount }))}</button>` : ""}
+                    ${!isKids && hiddenCount > 0 ? `<button id="btn-toggle-hidden" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(showHidden ? t("hideHidden") : t("showHiddenCount", { n: hiddenCount }))}</button>` : ""}
+                    ${!isKids && showHidden && hiddenCount > 0 ? `<button id="btn-unhide-all" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("unhideAll"))}</button>` : ""}
                     ${canLock ? `<button id="btn-lock-cat" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(locked ? t("unlockCategory") : t("lockCategory"))}</button>` : ""}
                     <input id="inp-live-search" class="tv-input" style="width:320px;padding:10px 16px;" type="text" placeholder="${escapeHtml(t("searchChannels"))}" value="${escapeHtml(searchQuery)}" data-focusable />
                 </div>
@@ -396,18 +398,22 @@ export function renderLiveView(container, ctx) {
         const hiddenBtn = container.querySelector("#btn-toggle-hidden");
         if (hiddenBtn) {
             hiddenBtn.addEventListener("click", () => {
-                if (!showHidden) {
-                    showHidden = true;
-                    render();
-                } else {
-                    try {
-                        unhideAllItems("live", null, profileId);
-                    } catch {
-                        ctx.showToast(t("storageFull"));
-                    }
+                showHidden = !showHidden;
+                render();
+            });
+        }
+
+        const unhideAllBtn = container.querySelector("#btn-unhide-all");
+        if (unhideAllBtn) {
+            unhideAllBtn.addEventListener("click", () => {
+                try {
+                    unhideAllItems("live", null, profileId);
                     showHidden = false;
-                    render();
+                    ctx.showToast(t("unhideAllDone"));
+                } catch {
+                    ctx.showToast(t("storageFull"));
                 }
+                render();
             });
         }
 

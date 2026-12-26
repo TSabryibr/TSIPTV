@@ -12,7 +12,8 @@ export function createEmptyPreferences() {
         hiddenCategories: { live: {}, vod: {}, series: {} },
         hiddenItems: { live: {}, vod: {}, series: {} },
         pinnedCategories: { live: [], vod: [], series: [] },
-        categoryOrder: { live: [], vod: [], series: [] }
+        categoryOrder: { live: [], vod: [], series: [] },
+        kidsAllowedCategories: { live: [], vod: [], series: [] }
     };
 }
 
@@ -44,7 +45,8 @@ export function normalizePreferences(raw) {
         hiddenCategories: normalizeMapGroup(raw.hiddenCategories),
         hiddenItems: normalizeMapGroup(raw.hiddenItems),
         pinnedCategories: normalizeArrayGroup(raw.pinnedCategories),
-        categoryOrder: normalizeArrayGroup(raw.categoryOrder)
+        categoryOrder: normalizeArrayGroup(raw.categoryOrder),
+        kidsAllowedCategories: normalizeArrayGroup(raw.kidsAllowedCategories)
     };
 }
 
@@ -66,6 +68,11 @@ function readAllPrefs(store) {
 
 function writeAllPrefs(store, nextAll) {
     store.setItem(PREFS_KEY, JSON.stringify(nextAll));
+    if (store && typeof store === "object") prefsCache.delete(store);
+}
+
+export function invalidatePrefsCache(storage = null) {
+    const store = getStorage(storage);
     if (store && typeof store === "object") prefsCache.delete(store);
 }
 
@@ -182,7 +189,44 @@ export function resetCatalogPreferences(type, storage = null, profileId = null) 
     );
 }
 
-export function isItemHidden(type, itemId, catId, prefs) {
+export function setKidsAllowedCategories(type, catIds, storage = null, profileId = null) {
+    const prefs = getCatalogPreferences(storage, profileId);
+    const nextList = Array.isArray(catIds) ? Array.from(new Set(catIds.map(String))) : [];
+    saveCatalogPreferences(
+        { ...prefs, kidsAllowedCategories: { ...prefs.kidsAllowedCategories, [type]: nextList } },
+        storage,
+        profileId
+    );
+    return nextList;
+}
+
+export function toggleKidsAllowedCategory(type, catId, storage = null, profileId = null) {
+    const prefs = getCatalogPreferences(storage, profileId);
+    const cur = prefs.kidsAllowedCategories[type] || [];
+    const exists = cur.indexOf(catId) >= 0;
+    const nextList = exists ? cur.filter((id) => id !== catId) : [...cur, catId];
+    saveCatalogPreferences(
+        { ...prefs, kidsAllowedCategories: { ...prefs.kidsAllowedCategories, [type]: nextList } },
+        storage,
+        profileId
+    );
+    return !exists;
+}
+
+export function isAllowedInKidsMode(type, catId, profile, prefs) {
+    if (!profile || !profile.isKidsMode) return true;
+    const list =
+        (prefs && prefs.kidsAllowedCategories && prefs.kidsAllowedCategories[type]) ||
+        (profile.kidsAllowedCategories && profile.kidsAllowedCategories[type]) ||
+        [];
+    if (!Array.isArray(list) || list.length === 0) return false;
+    return Boolean(catId && list.indexOf(String(catId)) >= 0);
+}
+
+export function isItemHidden(type, itemId, catId, prefs, profile = null) {
+    if (profile && profile.isKidsMode && !isAllowedInKidsMode(type, catId, profile, prefs)) {
+        return true;
+    }
     if (!prefs) return false;
     if (catId && prefs.hiddenCategories && prefs.hiddenCategories[type] && prefs.hiddenCategories[type][catId]) {
         return true;
@@ -193,7 +237,7 @@ export function isItemHidden(type, itemId, catId, prefs) {
     return false;
 }
 
-export function applyCategoryPreferences(categories, type, prefs, includeHidden = false) {
+export function applyCategoryPreferences(categories, type, prefs, includeHidden = false, profile = null) {
     if (!Array.isArray(categories)) return [];
     const hiddenMap = (prefs && prefs.hiddenCategories && prefs.hiddenCategories[type]) || {};
     const pinnedList = (prefs && prefs.pinnedCategories && prefs.pinnedCategories[type]) || [];
@@ -201,14 +245,19 @@ export function applyCategoryPreferences(categories, type, prefs, includeHidden 
 
     const orderIndex = new Map();
     orderList.forEach((id, i) => orderIndex.set(id, i));
-    const pinnedIndex = new Map();
-    pinnedList.forEach((id, i) => pinnedIndex.set(id, i));
+    const pinnedSet = new Set(pinnedList);
 
-    const filtered = includeHidden ? [...categories] : categories.filter((c) => !hiddenMap[c.id]);
+    const filtered = categories.filter((c) => {
+        if (profile && profile.isKidsMode && !isAllowedInKidsMode(type, c.id, profile, prefs)) {
+            return false;
+        }
+        if (!includeHidden && hiddenMap[c.id]) return false;
+        return true;
+    });
 
     return filtered.sort((a, b) => {
-        const pa = pinnedIndex.has(a.id) ? pinnedIndex.get(a.id) : Infinity;
-        const pb = pinnedIndex.has(b.id) ? pinnedIndex.get(b.id) : Infinity;
+        const pa = pinnedSet.has(a.id) ? 0 : 1;
+        const pb = pinnedSet.has(b.id) ? 0 : 1;
         if (pa !== pb) return pa - pb;
 
         const oa = orderIndex.has(a.id) ? orderIndex.get(a.id) : Infinity;

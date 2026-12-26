@@ -33,6 +33,11 @@ function invalidateScopedCache(store, key) {
     }
 }
 
+export function invalidateAllScopedCaches(storage = null) {
+    const store = getStorage(storage);
+    if (store && typeof store === "object") scopedCache.delete(store);
+}
+
 function resolveProfileScope(storage, profileId) {
     return profileId || getActiveProfileId(storage) || "default";
 }
@@ -48,9 +53,20 @@ export function sanitizeHost(rawUrl) {
     }
 }
 
-export function sanitizeErrorMessage(err) {
+export function sanitizeErrorMessage(err, secrets = []) {
     const raw = err && err.message ? String(err.message) : String(err || "Unknown error");
-    return raw.replace(/https?:\/\/[^\s)]+/gi, "[server]").slice(0, 140);
+    let out = raw
+        .replace(/https?:\/\/[^\s)]+/gi, "[server]")
+        .replace(/([?&](?:username|password|token|pass|user)=)[^&\s)]+/gi, "$1[redacted]");
+    if (Array.isArray(secrets)) {
+        for (const s of secrets) {
+            const val = String(s || "").trim();
+            if (val.length >= 2) {
+                out = out.split(val).join("[redacted]");
+            }
+        }
+    }
+    return out.slice(0, 140);
 }
 
 function defaultProfileName(config) {
@@ -96,10 +112,33 @@ export function getActiveProfileId(storage = null) {
     return store.getItem(ACTIVE_PROFILE_KEY);
 }
 
+export function getProfileById(profileId, storage = null) {
+    if (!profileId) return null;
+    return getProfiles(storage).find((p) => p.id === profileId) || null;
+}
+
 export function getDefaultProfileId(storage = null) {
     const store = getStorage(storage);
     if (!store) return null;
-    return store.getItem(DEFAULT_PROFILE_KEY) || getActiveProfileId(store);
+    const rawDefault = store.getItem(DEFAULT_PROFILE_KEY);
+    if (rawDefault) {
+        const match = getProfileById(rawDefault, store);
+        if (match) return match.id;
+        store.removeItem(DEFAULT_PROFILE_KEY);
+    }
+    return getActiveProfileId(store);
+}
+
+export function getDefaultProfile(storage = null) {
+    const store = getStorage(storage);
+    if (!store) return null;
+    const rawDefault = store.getItem(DEFAULT_PROFILE_KEY);
+    if (rawDefault) {
+        const match = getProfileById(rawDefault, store);
+        if (match) return match;
+        store.removeItem(DEFAULT_PROFILE_KEY);
+    }
+    return getPlaylistConfig(store);
 }
 
 export function setDefaultProfileId(profileId, storage = null) {
@@ -119,9 +158,10 @@ export function setActiveProfileId(profileId, storage = null) {
     }
 }
 
-export function saveProfile(config, storage = null) {
+export function saveProfile(config, storage = null, options = {}) {
     const store = getStorage(storage);
     if (!store) return null;
+    const activate = options.activate !== false;
     const profiles = getProfiles(store);
     const id = config.id || `prof-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const existing = profiles.find((p) => p.id === id) || {};
@@ -148,8 +188,13 @@ export function saveProfile(config, storage = null) {
     else nextProfiles.push(entry);
 
     store.setItem(PROFILES_KEY, JSON.stringify(nextProfiles));
-    store.setItem(ACTIVE_PROFILE_KEY, id);
-    store.setItem(PLAYLIST_KEY, JSON.stringify(entry));
+    if (existing.id && (existing.epgUrl !== entry.epgUrl || entry.epgEnabled === false)) {
+        deleteCachedCatalog(`epg:${existing.id}`).catch(() => {});
+    }
+    if (activate || getActiveProfileId(store) === id) {
+        store.setItem(ACTIVE_PROFILE_KEY, id);
+        store.setItem(PLAYLIST_KEY, JSON.stringify(entry));
+    }
     return entry;
 }
 
@@ -194,7 +239,7 @@ export function recordProfileStatus(profileId, { ok, error = "", counts = null }
     const updated = {
         ...prev,
         lastSyncAt: ok ? Date.now() : prev.lastSyncAt || null,
-        lastError: ok ? "" : sanitizeErrorMessage(error),
+        lastError: ok ? "" : sanitizeErrorMessage(error, [prev.username, prev.password, prev.url, prev.serverUrl, prev.m3uUrl, prev.epgUrl]),
         counts: counts || prev.counts || null
     };
     const nextProfiles = [...profiles];
@@ -239,8 +284,9 @@ export function deleteProfile(profileId, storage = null) {
 
     store.setItem(PROFILES_KEY, JSON.stringify(remaining));
     deleteCachedCatalog(profileId).catch(() => {});
+    deleteCachedCatalog(`epg:${profileId}`).catch(() => {});
 
-    if (getDefaultProfileId(store) === profileId) {
+    if (store.getItem(DEFAULT_PROFILE_KEY) === profileId) {
         if (remaining.length > 0) setDefaultProfileId(remaining[0].id, store);
         else setDefaultProfileId(null, store);
     }

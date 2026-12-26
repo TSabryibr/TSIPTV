@@ -1,9 +1,18 @@
-import { getCatalogPreferences, normalizePreferences, saveCatalogPreferences } from "./catalog-preferences.js";
-import { getProfiles, sanitizeHost } from "./playlist-store.js";
-import { getSettings, updateSettings, validateSettingsPatch } from "./settings-store.js";
+import {
+    createEmptyPreferences,
+    invalidatePrefsCache,
+    normalizePreferences
+} from "./catalog-preferences.js";
+import { getProfiles, invalidateAllScopedCaches, sanitizeHost } from "./playlist-store.js";
+import { DEFAULT_SETTINGS, getSettings, updateSettings, validateSettingsPatch } from "./settings-store.js";
 
 export const BACKUP_VERSION = 1;
 export const MAX_BACKUP_CHARS = 512 * 1024;
+const MAX_SCOPES = 50;
+const MAX_FAVS_PER_TYPE = 2000;
+const MAX_RESUME_PER_SCOPE = 200;
+const MAX_RECENTS_PER_SCOPE = 12;
+const PREFS_KEY = "tsiptv.catalogPrefs";
 
 function getStorage(customStorage) {
     if (customStorage) return customStorage;
@@ -20,6 +29,126 @@ function readJsonMap(store, key) {
     } catch {
         return {};
     }
+}
+
+function isValidKey(k, maxLen = 120) {
+    return typeof k === "string" && k.length > 0 && k.length <= maxLen && k !== "__proto__" && k !== "constructor" && k !== "prototype";
+}
+
+function sanitizeFavorites(rawFavs) {
+    const out = {};
+    if (!rawFavs || typeof rawFavs !== "object" || Array.isArray(rawFavs)) return out;
+    let scopes = 0;
+    for (const [scope, scopeVal] of Object.entries(rawFavs)) {
+        if (scopes >= MAX_SCOPES) break;
+        if (!isValidKey(scope, 80) || !scopeVal || typeof scopeVal !== "object" || Array.isArray(scopeVal)) continue;
+        const cleanScope = {};
+        for (const type of ["live", "vod", "series"]) {
+            const typeMap = scopeVal[type];
+            if (!typeMap || typeof typeMap !== "object" || Array.isArray(typeMap)) continue;
+            const cleanType = {};
+            let count = 0;
+            for (const [itemId, flag] of Object.entries(typeMap)) {
+                if (count >= MAX_FAVS_PER_TYPE) break;
+                if (isValidKey(itemId) && flag) {
+                    cleanType[itemId] = true;
+                    count += 1;
+                }
+            }
+            if (Object.keys(cleanType).length > 0) cleanScope[type] = cleanType;
+        }
+        if (Object.keys(cleanScope).length > 0) {
+            out[scope] = cleanScope;
+            scopes += 1;
+        }
+    }
+    return out;
+}
+
+function sanitizeResume(rawResume) {
+    const out = {};
+    if (!rawResume || typeof rawResume !== "object" || Array.isArray(rawResume)) return out;
+    let scopes = 0;
+    for (const [scope, scopeVal] of Object.entries(rawResume)) {
+        if (scopes >= MAX_SCOPES) break;
+        if (!isValidKey(scope, 80) || !scopeVal || typeof scopeVal !== "object" || Array.isArray(scopeVal)) continue;
+        const cleanScope = {};
+        let count = 0;
+        for (const [itemId, entry] of Object.entries(scopeVal)) {
+            if (count >= MAX_RESUME_PER_SCOPE) break;
+            if (!isValidKey(itemId) || !entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+            cleanScope[itemId] = {
+                id: isValidKey(entry.id) ? entry.id : itemId,
+                type: entry.type === "episode" ? "episode" : "vod",
+                title: String(entry.title || "").slice(0, 200),
+                poster: typeof entry.poster === "string" && /^https?:\/\//i.test(entry.poster) ? entry.poster.slice(0, 500) : "",
+                seriesId: isValidKey(entry.seriesId) ? entry.seriesId : null,
+                categoryId: isValidKey(entry.categoryId) ? entry.categoryId : null,
+                positionMs: Math.max(0, Number(entry.positionMs) || 0),
+                durationMs: Math.max(0, Number(entry.durationMs) || 0),
+                updatedAt: Math.max(0, Number(entry.updatedAt) || 0)
+            };
+            count += 1;
+        }
+        if (Object.keys(cleanScope).length > 0) {
+            out[scope] = cleanScope;
+            scopes += 1;
+        }
+    }
+    return out;
+}
+
+function sanitizeRecents(rawRecents) {
+    const out = {};
+    if (!rawRecents || typeof rawRecents !== "object" || Array.isArray(rawRecents)) return out;
+    let scopes = 0;
+    for (const [scope, arr] of Object.entries(rawRecents)) {
+        if (scopes >= MAX_SCOPES) break;
+        if (!isValidKey(scope, 80) || !Array.isArray(arr)) continue;
+        const clean = [];
+        const seen = new Set();
+        for (const id of arr) {
+            if (clean.length >= MAX_RECENTS_PER_SCOPE) break;
+            if (isValidKey(id) && !seen.has(id)) {
+                seen.add(id);
+                clean.push(id);
+            }
+        }
+        if (clean.length > 0) {
+            out[scope] = clean;
+            scopes += 1;
+        }
+    }
+    return out;
+}
+
+function sanitizeCatalogPrefsMap(rawPrefsMap) {
+    const out = {};
+    if (!rawPrefsMap || typeof rawPrefsMap !== "object" || Array.isArray(rawPrefsMap)) return out;
+    let scopes = 0;
+    for (const [scope, prefs] of Object.entries(rawPrefsMap)) {
+        if (scopes >= MAX_SCOPES) break;
+        if (!isValidKey(scope, 80) || !prefs || typeof prefs !== "object") continue;
+        out[scope] = normalizePreferences(prefs);
+        scopes += 1;
+    }
+    return out;
+}
+
+function deepMergePrefs(existingRaw, incomingRaw) {
+    const cur = normalizePreferences(existingRaw || createEmptyPreferences());
+    const inc = normalizePreferences(incomingRaw || createEmptyPreferences());
+    const out = createEmptyPreferences();
+    for (const type of ["live", "vod", "series"]) {
+        out.hiddenCategories[type] = { ...cur.hiddenCategories[type], ...inc.hiddenCategories[type] };
+        out.hiddenItems[type] = { ...cur.hiddenItems[type], ...inc.hiddenItems[type] };
+        out.pinnedCategories[type] = Array.from(new Set([...cur.pinnedCategories[type], ...inc.pinnedCategories[type]]));
+        out.categoryOrder[type] = Array.from(new Set([...cur.categoryOrder[type], ...inc.categoryOrder[type]]));
+        out.kidsAllowedCategories[type] = Array.from(
+            new Set([...cur.kidsAllowedCategories[type], ...inc.kidsAllowedCategories[type]])
+        );
+    }
+    return out;
 }
 
 /**
@@ -41,9 +170,12 @@ export function exportBackup(storage = null) {
     const favorites = readJsonMap(store, "tsiptv.favorites");
     const resume = readJsonMap(store, "tsiptv.resume");
     const recents = readJsonMap(store, "tsiptv.recentChannels");
+    const allPrefs = readJsonMap(store, PREFS_KEY);
     const catalogPreferences = {};
     for (const p of profiles) {
-        catalogPreferences[p.id] = getCatalogPreferences(store, p.id);
+        if (allPrefs[p.id]) {
+            catalogPreferences[p.id] = normalizePreferences(allPrefs[p.id]);
+        }
     }
 
     return JSON.stringify(
@@ -82,29 +214,48 @@ export function parseAndValidateBackup(jsonStr) {
         throw new Error(`Unsupported backup version: ${parsed.version}`);
     }
 
-    const profiles = Array.isArray(parsed.profiles) ? parsed.profiles : [];
-    const favorites = parsed.favorites && typeof parsed.favorites === "object" && !Array.isArray(parsed.favorites) ? parsed.favorites : {};
-    const resume = parsed.resume && typeof parsed.resume === "object" && !Array.isArray(parsed.resume) ? parsed.resume : {};
-    const recents = parsed.recents && typeof parsed.recents === "object" && !Array.isArray(parsed.recents) ? parsed.recents : {};
-    const catalogPreferences =
-        parsed.catalogPreferences && typeof parsed.catalogPreferences === "object" && !Array.isArray(parsed.catalogPreferences)
-            ? parsed.catalogPreferences
-            : {};
+    const exportedAt = Number.isFinite(Number(parsed.exportedAt)) ? Number(parsed.exportedAt) : null;
+    const rawProfiles = Array.isArray(parsed.profiles) ? parsed.profiles : [];
+    const profiles = rawProfiles
+        .filter((p) => p && typeof p === "object" && isValidKey(p.id, 80))
+        .slice(0, MAX_SCOPES)
+        .map((p) => ({
+            id: p.id,
+            name: String(p.name || "").slice(0, 80),
+            type: p.type === "xtream" || p.type === "m3u" || p.type === "demo" ? p.type : "m3u",
+            host: String(p.host || "").slice(0, 120)
+        }));
+
+    const favorites = sanitizeFavorites(parsed.favorites);
+    const resume = sanitizeResume(parsed.resume);
+    const recents = sanitizeRecents(parsed.recents);
+    const catalogPreferences = sanitizeCatalogPrefsMap(parsed.catalogPreferences);
     const settings = validateSettingsPatch(parsed.settings);
 
     let favCount = 0;
     for (const scope of Object.values(favorites)) {
-        if (scope && typeof scope === "object") {
-            for (const typeMap of Object.values(scope)) {
-                if (typeMap && typeof typeMap === "object") favCount += Object.keys(typeMap).length;
-            }
+        for (const typeMap of Object.values(scope)) {
+            favCount += Object.keys(typeMap).length;
         }
+    }
+    let resumeCount = 0;
+    for (const scope of Object.values(resume)) {
+        resumeCount += Object.keys(scope).length;
+    }
+    let recentsCount = 0;
+    for (const arr of Object.values(recents)) {
+        recentsCount += arr.length;
     }
 
     return {
         summary: {
+            version: BACKUP_VERSION,
+            exportedAt,
             profilesCount: profiles.length,
             favoritesCount: favCount,
+            resumeCount,
+            recentsCount,
+            prefsCount: Object.keys(catalogPreferences).length,
             hasSettings: Object.keys(settings).length > 0
         },
         data: {
@@ -122,30 +273,86 @@ export function applyBackup(data, { mode = "merge", storage = null } = {}) {
     const store = getStorage(storage);
     if (!store || !data) return;
 
-    if (data.settings && Object.keys(data.settings).length > 0) {
-        updateSettings(data.settings, store);
-    }
+    const cleanFavs = sanitizeFavorites(data.favorites);
+    const cleanResume = sanitizeResume(data.resume);
+    const cleanRecents = sanitizeRecents(data.recents);
+    const cleanPrefs = sanitizeCatalogPrefsMap(data.catalogPreferences);
+    const cleanSettings = validateSettingsPatch(data.settings);
 
-    const mergeScopedMap = (key, incoming) => {
-        const cur = mode === "replace" ? {} : readJsonMap(store, key);
-        const next = { ...cur };
-        for (const [scope, val] of Object.entries(incoming || {})) {
-            if (mode === "replace" || !next[scope]) {
-                next[scope] = val;
-            } else if (Array.isArray(val) && Array.isArray(next[scope])) {
-                next[scope] = Array.from(new Set([...val, ...next[scope]])).slice(0, 12);
-            } else if (val && typeof val === "object" && next[scope] && typeof next[scope] === "object") {
-                next[scope] = { ...next[scope], ...val };
+    // Prepare all payloads before writing
+    let nextFavorites;
+    let nextResume;
+    let nextRecents;
+    let nextPrefs;
+    let nextSettings;
+
+    if (mode === "replace") {
+        nextFavorites = cleanFavs;
+        nextResume = cleanResume;
+        nextRecents = cleanRecents;
+        nextPrefs = cleanPrefs;
+        nextSettings = { ...DEFAULT_SETTINGS, ...cleanSettings };
+    } else {
+        // Deep merge Favorites: profile -> type -> itemId
+        const curFavs = readJsonMap(store, "tsiptv.favorites");
+        nextFavorites = { ...curFavs };
+        for (const [scope, scopeVal] of Object.entries(cleanFavs)) {
+            const existingScope =
+                nextFavorites[scope] && typeof nextFavorites[scope] === "object" ? { ...nextFavorites[scope] } : {};
+            for (const type of ["live", "vod", "series"]) {
+                if (scopeVal[type]) {
+                    existingScope[type] = {
+                        ...(existingScope[type] && typeof existingScope[type] === "object" ? existingScope[type] : {}),
+                        ...scopeVal[type]
+                    };
+                }
             }
+            nextFavorites[scope] = existingScope;
         }
-        store.setItem(key, JSON.stringify(next));
-    };
 
-    mergeScopedMap("tsiptv.favorites", data.favorites);
-    mergeScopedMap("tsiptv.resume", data.resume);
-    mergeScopedMap("tsiptv.recentChannels", data.recents);
+        // Deep merge Resume: profile -> itemId (newer updatedAt wins)
+        const curResume = readJsonMap(store, "tsiptv.resume");
+        nextResume = { ...curResume };
+        for (const [scope, scopeVal] of Object.entries(cleanResume)) {
+            const existingScope =
+                nextResume[scope] && typeof nextResume[scope] === "object" ? { ...nextResume[scope] } : {};
+            for (const [itemId, incEntry] of Object.entries(scopeVal)) {
+                const curEntry = existingScope[itemId];
+                if (!curEntry || (Number(incEntry.updatedAt) || 0) >= (Number(curEntry.updatedAt) || 0)) {
+                    existingScope[itemId] = incEntry;
+                }
+            }
+            nextResume[scope] = existingScope;
+        }
 
-    for (const [scope, rawPrefs] of Object.entries(data.catalogPreferences || {})) {
-        saveCatalogPreferences(normalizePreferences(rawPrefs), store, scope);
+        // Deep merge Recents: dedupe + cap at 12
+        const curRecents = readJsonMap(store, "tsiptv.recentChannels");
+        nextRecents = { ...curRecents };
+        for (const [scope, arr] of Object.entries(cleanRecents)) {
+            const curArr = Array.isArray(nextRecents[scope]) ? nextRecents[scope] : [];
+            nextRecents[scope] = Array.from(new Set([...arr, ...curArr])).slice(0, MAX_RECENTS_PER_SCOPE);
+        }
+
+        // Deep merge Catalog Preferences
+        const curPrefs = readJsonMap(store, PREFS_KEY);
+        nextPrefs = { ...curPrefs };
+        for (const [scope, rawPref] of Object.entries(cleanPrefs)) {
+            nextPrefs[scope] = deepMergePrefs(curPrefs[scope], rawPref);
+        }
+
+        nextSettings = null;
     }
+
+    // Write prepared payloads
+    if (mode === "replace") {
+        store.setItem("tsiptv.settings", JSON.stringify(nextSettings));
+    } else if (Object.keys(cleanSettings).length > 0) {
+        updateSettings(cleanSettings, store);
+    }
+    store.setItem("tsiptv.favorites", JSON.stringify(nextFavorites));
+    store.setItem("tsiptv.resume", JSON.stringify(nextResume));
+    store.setItem("tsiptv.recentChannels", JSON.stringify(nextRecents));
+    store.setItem(PREFS_KEY, JSON.stringify(nextPrefs));
+    invalidateAllScopedCaches(store);
+    invalidatePrefsCache(store);
 }

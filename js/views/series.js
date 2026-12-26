@@ -32,7 +32,7 @@ export function renderSeriesView(container, ctx) {
         return [
             { id: "all", name: t("allSeries") },
             { id: "favorites", name: `★ ${t("favorites")}` },
-            ...applyCategoryPreferences(rawCategories, "series", prefs, false)
+            ...applyCategoryPreferences(rawCategories, "series", prefs, false, ctx.store.config)
         ];
     }
 
@@ -40,7 +40,7 @@ export function renderSeriesView(container, ctx) {
         const q = searchQuery.trim().toLowerCase();
         const prefs = getCatalogPreferences(null, profileId);
         return allSeries.filter((s) => {
-            if (isItemHidden("series", s.id, s.categoryId, prefs)) return false;
+            if (isItemHidden("series", s.id, s.categoryId, prefs, ctx.store.config)) return false;
             if (selectedCatId === "favorites") {
                 if (!isFavorite("series", s.id) || isCategoryLocked(s.categoryId)) return false;
             } else if (selectedCatId === "all") {

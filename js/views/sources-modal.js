@@ -3,6 +3,7 @@ import {
     deleteProfile,
     getActiveProfileId,
     getDefaultProfileId,
+    getPlaylistConfig,
     getProfiles,
     moveProfileOrder,
     recordProfileStatus,
@@ -216,7 +217,7 @@ export function openSourcesModal(ctx, { onSwitched } = {}) {
                                         <button class="btn btn-secondary btn-sm" data-src-default="${idx}" data-focusable>${escapeHtml(t("setDefault"))}</button>
                                         ${idx > 0 ? `<button class="btn btn-secondary btn-sm" data-src-up="${idx}" data-focusable>${escapeHtml(t("moveUp"))}</button>` : ""}
                                         ${idx < profiles.length - 1 ? `<button class="btn btn-secondary btn-sm" data-src-down="${idx}" data-focusable>${escapeHtml(t("moveDown"))}</button>` : ""}
-                                        ${profiles.length > 1 ? `<button class="btn btn-secondary btn-sm" data-src-del="${idx}" data-focusable>${escapeHtml(t("deleteProfile"))}</button>` : ""}
+                                        <button class="btn btn-secondary btn-sm" data-src-del="${idx}" data-focusable>${escapeHtml(t("deleteProfile"))}</button>
                                     `
                                             : ""
                                     }
@@ -313,13 +314,71 @@ export function openSourcesModal(ctx, { onSwitched } = {}) {
                 if (!p) return;
                 requireCurrentPin(
                     ctx,
-                    () => {
+                    async () => {
+                        const wasActive = getActiveProfileId() === p.id;
+                        let remaining = [];
                         try {
-                            deleteProfile(p.id);
+                            remaining = deleteProfile(p.id);
                         } catch {
                             ctx.showToast(t("storageFull"));
+                            return;
                         }
+                        if (!wasActive) {
+                            render();
+                            return;
+                        }
+                        if (remaining.length === 0) {
+                            if (ctx.clearActiveStore) ctx.clearActiveStore();
+                            close();
+                            ctx.navigate("welcome");
+                            return;
+                        }
+                        const nextActive = getPlaylistConfig() || remaining[0];
+                        busyId = nextActive.id;
                         render();
+                        try {
+                            const cached = await ctx.store.loadCached(nextActive);
+                            if (cached) {
+                                ctx.store.config = nextActive;
+                                close();
+                                ctx.showToast(t("sourceSwitched", { name: nextActive.name }));
+                                if (onSwitched) onSwitched();
+                                else ctx.navigate("home");
+                                const bgStore = new PlaylistStore();
+                                bgStore
+                                    .loadFromConfig(nextActive)
+                                    .then((fresh) => {
+                                        recordProfileStatus(nextActive.id, {
+                                            ok: true,
+                                            counts: {
+                                                channels: fresh.channels.length,
+                                                movies: fresh.movies.length,
+                                                series: fresh.series.length
+                                            }
+                                        });
+                                        if (getActiveProfileId() !== nextActive.id) return;
+                                        ctx.store.data = fresh;
+                                        ctx.store.config = nextActive;
+                                        if (ctx.currentView === "home") ctx.navigate("home");
+                                    })
+                                    .catch((err) => {
+                                        recordProfileStatus(nextActive.id, { ok: false, error: err });
+                                    });
+                                return;
+                            }
+                            await ctx.store.loadFromConfig(nextActive);
+                            ctx.store.config = nextActive;
+                            close();
+                            ctx.showToast(t("sourceSwitched", { name: nextActive.name }));
+                            if (onSwitched) onSwitched();
+                            else ctx.navigate("home");
+                        } catch (err) {
+                            recordProfileStatus(nextActive.id, { ok: false, error: err });
+                            if (ctx.clearActiveStore) ctx.clearActiveStore();
+                            ctx.showToast(sanitizeErrorMessage(err));
+                            close();
+                            ctx.navigate("welcome");
+                        }
                     },
                     p.id,
                     { title: t("deleteProfile"), prompt: t("enterPinForDelete") }

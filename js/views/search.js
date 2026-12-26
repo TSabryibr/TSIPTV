@@ -20,16 +20,17 @@ export function renderSearchView(container, ctx) {
             return;
         }
 
-        const profileId = (ctx.store.config && ctx.store.config.id) || getActiveProfileId();
+        const cfg = ctx.store.config;
+        const profileId = (cfg && cfg.id) || getActiveProfileId();
         const prefs = getCatalogPreferences(null, profileId);
         const chMatches = ctx.store.data.channels
-            .filter((c) => !isCategoryLocked(c.categoryId) && !isItemHidden("live", c.id, c.categoryId, prefs) && c.name.toLowerCase().includes(q))
+            .filter((c) => !isCategoryLocked(c.categoryId) && !isItemHidden("live", c.id, c.categoryId, prefs, cfg) && c.name.toLowerCase().includes(q))
             .slice(0, MAX_RESULTS_PER_GROUP);
         const vodMatches = ctx.store.data.movies
-            .filter((m) => !isCategoryLocked(m.categoryId) && !isItemHidden("vod", m.id, m.categoryId, prefs) && m.name.toLowerCase().includes(q))
+            .filter((m) => !isCategoryLocked(m.categoryId) && !isItemHidden("vod", m.id, m.categoryId, prefs, cfg) && m.name.toLowerCase().includes(q))
             .slice(0, MAX_RESULTS_PER_GROUP);
         const serMatches = ctx.store.data.series
-            .filter((s) => !isCategoryLocked(s.categoryId) && !isItemHidden("series", s.id, s.categoryId, prefs) && s.name.toLowerCase().includes(q))
+            .filter((s) => !isCategoryLocked(s.categoryId) && !isItemHidden("series", s.id, s.categoryId, prefs, cfg) && s.name.toLowerCase().includes(q))
             .slice(0, MAX_RESULTS_PER_GROUP);
 
         if (chMatches.length === 0 && vodMatches.length === 0 && serMatches.length === 0) {

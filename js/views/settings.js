@@ -19,6 +19,7 @@ import {
 import { t } from "../i18n.js";
 import { escapeHtml } from "../utils/html.js";
 import { requireCurrentPin } from "./pin-modal.js";
+import { openKidsCategoriesModal } from "./kids-categories-modal.js";
 
 const BUFFER_OPTIONS = [5, 10, 20];
 
@@ -133,6 +134,17 @@ export function renderSettingsView(container, ctx) {
                                 ${pinSet ? `<button id="btn-pin-remove" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("removePin"))}</button>` : ""}
                             </div>
                         </div>
+
+                        ${
+                            ctx.store.config
+                                ? `
+                        <button id="btn-kids-categories" class="channel-row" style="justify-content:space-between;" data-focusable>
+                            <span>${escapeHtml(t("kidsAllowedBtn"))}</span>
+                            <span class="brand-badge">${escapeHtml(ctx.store.config.isKidsMode ? t("enabled") : t("configure"))}</span>
+                        </button>
+                        `
+                                : ""
+                        }
                     </div>
                 </div>
 
@@ -269,6 +281,18 @@ export function renderSettingsView(container, ctx) {
             });
         }
 
+        const kidsCatsBtn = container.querySelector("#btn-kids-categories");
+        if (kidsCatsBtn) {
+            kidsCatsBtn.addEventListener("click", () => {
+                requireCurrentPin(
+                    ctx,
+                    () => openKidsCategoriesModal(ctx),
+                    profileId,
+                    { title: t("kidsAllowedTitle"), prompt: t("enterPinForSettings") }
+                );
+            });
+        }
+
         container.querySelector("#btn-clear-cache").addEventListener("click", async () => {
             if (profileId) {
                 await deleteCachedCatalog(profileId).catch(() => {});
@@ -289,7 +313,7 @@ export function renderSettingsView(container, ctx) {
             bd.innerHTML = `
                 <div class="modal-card" style="width:920px;flex-direction:column;gap:16px;">
                     <h2 style="font-size:28px;font-weight:700;">${escapeHtml(t("exportBackup"))}</h2>
-                    <p style="color:var(--text-secondary);font-size:18px;">${escapeHtml(t("backupCopied"))}</p>
+                    <p id="bkp-copy-status" style="color:var(--text-secondary);font-size:18px;">${escapeHtml(t("backupManualFallback"))}</p>
                     <textarea id="txt-backup-out" class="tv-input" style="height:260px;font-size:15px;" readonly data-focusable>${escapeHtml(json)}</textarea>
                     <div><button id="btn-bkp-close" class="btn btn-primary" data-focusable data-autofocus="true">${escapeHtml(t("close"))}</button></div>
                 </div>
@@ -300,6 +324,15 @@ export function renderSettingsView(container, ctx) {
             });
             document.body.appendChild(bd);
             ctx.focus.pushScope(bd);
+            if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                navigator.clipboard
+                    .writeText(json)
+                    .then(() => {
+                        const st = bd.querySelector("#bkp-copy-status");
+                        if (st) st.textContent = t("backupCopied");
+                    })
+                    .catch(() => {});
+            }
         });
 
         container.querySelector("#btn-import-backup").addEventListener("click", () => {
@@ -309,7 +342,8 @@ export function renderSettingsView(container, ctx) {
             bd.innerHTML = `
                 <div class="modal-card" style="width:920px;flex-direction:column;gap:16px;">
                     <h2 style="font-size:28px;font-weight:700;">${escapeHtml(t("importBackup"))}</h2>
-                    <textarea id="txt-backup-in" class="tv-input" style="height:240px;font-size:15px;" placeholder="{ ... }" data-focusable data-autofocus="true"></textarea>
+                    <p style="color:var(--text-secondary);font-size:17px;">${escapeHtml(t("backupManualFallback"))}</p>
+                    <textarea id="txt-backup-in" class="tv-input" style="height:220px;font-size:15px;" placeholder="{ ... }" data-focusable data-autofocus="true"></textarea>
                     <div id="bkp-err" class="error-banner" style="display:none;margin-top:0;"></div>
                     <div style="display:flex;gap:12px;">
                         <button id="btn-bkp-merge" class="btn btn-primary" data-focusable>${escapeHtml(t("importMerge"))}</button>
@@ -322,14 +356,58 @@ export function renderSettingsView(container, ctx) {
                 bd.remove();
                 ctx.focus.popScope();
             };
+            const openSummaryConfirm = (parsed, mode) => {
+                const { summary, data } = parsed;
+                const dateStr = summary.exportedAt ? new Date(summary.exportedAt).toLocaleString() : "-";
+                const sumBd = document.createElement("div");
+                sumBd.className = "modal-backdrop";
+                sumBd.setAttribute("data-focus-scope", "true");
+                sumBd.innerHTML = `
+                    <div class="modal-card" style="width:780px;flex-direction:column;gap:16px;">
+                        <h2 style="font-size:28px;font-weight:700;">${escapeHtml(t("backupSummaryTitle"))}</h2>
+                        <div style="font-size:19px;color:var(--text-secondary);line-height:1.6;">
+                            <div>${escapeHtml(t("backupSummaryMeta", { version: summary.version, date: dateStr }))}</div>
+                            <div>${escapeHtml(t("backupSummaryCounts", { profiles: summary.profilesCount, favs: summary.favoritesCount, resume: summary.resumeCount, prefs: summary.prefsCount }))}</div>
+                        </div>
+                        <div class="error-banner" style="margin-top:0;background:rgba(245,158,11,0.14);border-color:rgba(245,158,11,0.4);color:#fde68a;">
+                            ${escapeHtml(t("backupNoSecretsNote"))}
+                        </div>
+                        ${
+                            mode === "replace"
+                                ? `<div class="error-banner" style="margin-top:0;">${escapeHtml(t("backupReplaceWarning"))}</div>`
+                                : ""
+                        }
+                        <div style="display:flex;gap:12px;">
+                            <button id="btn-sum-confirm" class="btn btn-primary" data-focusable data-autofocus="true">${escapeHtml(mode === "replace" ? t("importReplace") : t("importMerge"))}</button>
+                            <button id="btn-sum-cancel" class="btn btn-secondary" data-focusable>${escapeHtml(t("cancel"))}</button>
+                        </div>
+                    </div>
+                `;
+                const closeSum = () => {
+                    sumBd.remove();
+                    ctx.focus.popScope();
+                };
+                sumBd.querySelector("#btn-sum-cancel").addEventListener("click", closeSum);
+                sumBd.querySelector("#btn-sum-confirm").addEventListener("click", () => {
+                    try {
+                        applyBackup(data, { mode });
+                        closeSum();
+                        closeBd();
+                        ctx.showToast(t("backupImported"));
+                        render("#btn-import-backup");
+                    } catch {
+                        closeSum();
+                        ctx.showToast(t("storageFull"));
+                    }
+                });
+                document.body.appendChild(sumBd);
+                ctx.focus.pushScope(sumBd);
+            };
             const runImport = (mode) => {
                 const raw = bd.querySelector("#txt-backup-in").value;
                 try {
-                    const { data } = parseAndValidateBackup(raw);
-                    applyBackup(data, { mode });
-                    closeBd();
-                    ctx.showToast(t("backupImported"));
-                    render("#btn-import-backup");
+                    const parsed = parseAndValidateBackup(raw);
+                    openSummaryConfirm(parsed, mode);
                 } catch {
                     const errEl = bd.querySelector("#bkp-err");
                     errEl.textContent = t("backupInvalid");

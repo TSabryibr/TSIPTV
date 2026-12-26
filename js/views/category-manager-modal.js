@@ -46,14 +46,18 @@ export function openCategoryManagerModal(ctx, { type, categories, profileId, onC
                         .map((c, idx) => {
                             const isHidden = Boolean(prefs.hiddenCategories[type][c.id]);
                             const isPinned = prefs.pinnedCategories[type].indexOf(c.id) >= 0;
+                            const prevPinned = idx > 0 && prefs.pinnedCategories[type].indexOf(ordered[idx - 1].id) >= 0;
+                            const nextPinned = idx < ordered.length - 1 && prefs.pinnedCategories[type].indexOf(ordered[idx + 1].id) >= 0;
+                            const canUp = idx > 0 && prevPinned === isPinned;
+                            const canDown = idx < ordered.length - 1 && nextPinned === isPinned;
                             return `
                             <div class="channel-row" style="justify-content:space-between;${isHidden ? "opacity:0.55;" : ""}">
                                 <span class="channel-name">${isPinned ? "📌 " : ""}${escapeHtml(c.name)}</span>
                                 <div style="display:flex;gap:8px;flex-shrink:0;">
                                     <button class="btn btn-secondary btn-sm" data-c-pin="${idx}" data-focusable>${escapeHtml(isPinned ? t("unpinCategory") : t("pinCategory"))}</button>
                                     <button class="btn btn-secondary btn-sm" data-c-hide="${idx}" data-focusable>${escapeHtml(isHidden ? t("showCategory") : t("hideCategory"))}</button>
-                                    ${idx > 0 ? `<button class="btn btn-secondary btn-sm" data-c-up="${idx}" data-focusable>${escapeHtml(t("moveUp"))}</button>` : ""}
-                                    ${idx < ordered.length - 1 ? `<button class="btn btn-secondary btn-sm" data-c-down="${idx}" data-focusable>${escapeHtml(t("moveDown"))}</button>` : ""}
+                                    ${canUp ? `<button class="btn btn-secondary btn-sm" data-c-up="${idx}" data-focusable>${escapeHtml(t("moveUp"))}</button>` : ""}
+                                    ${canDown ? `<button class="btn btn-secondary btn-sm" data-c-down="${idx}" data-focusable>${escapeHtml(t("moveDown"))}</button>` : ""}
                                 </div>
                             </div>
                         `;

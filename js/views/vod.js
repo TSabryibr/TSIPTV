@@ -40,7 +40,7 @@ export function renderVodView(container, ctx) {
         return [
             { id: "all", name: t("allMovies") },
             { id: "favorites", name: `★ ${t("favorites")}` },
-            ...applyCategoryPreferences(rawCategories, "vod", prefs, false)
+            ...applyCategoryPreferences(rawCategories, "vod", prefs, false, ctx.store.config)
         ];
     }
 
@@ -48,7 +48,7 @@ export function renderVodView(container, ctx) {
         const q = searchQuery.trim().toLowerCase();
         const prefs = getCatalogPreferences(null, profileId);
         return allMovies.filter((m) => {
-            if (isItemHidden("vod", m.id, m.categoryId, prefs)) return false;
+            if (isItemHidden("vod", m.id, m.categoryId, prefs, ctx.store.config)) return false;
             if (selectedCatId === "favorites") {
                 if (!isFavorite("vod", m.id) || isCategoryLocked(m.categoryId)) return false;
             } else if (selectedCatId === "all") {

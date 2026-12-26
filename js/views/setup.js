@@ -7,12 +7,16 @@ import { t } from "../i18n.js";
 import { QrPairingSession } from "../pairing/qr-pairing.js";
 import { escapeHtml } from "../utils/html.js";
 import { renderBrandLogo } from "../utils/logo.js";
-import { requireCurrentPin } from "./pin-modal.js";
+import { requireCurrentPin, openPinModal } from "./pin-modal.js";
+import { openKidsCategoriesModal } from "./kids-categories-modal.js";
+import { openSourcesModal } from "./sources-modal.js";
+import { getCatalogPreferences } from "../api/catalog-preferences.js";
 
 export function renderSetupView(container, ctx, params = {}) {
     const isNew = Boolean(params && params.createNew);
     const editProfile = params && params.editProfile ? params.editProfile : null;
     const saved = !isNew ? editProfile || ctx.store.config || {} : {};
+    const draftProfileId = saved.id || `prof-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     let mode = saved.type === "m3u" ? "m3u" : "xtream";
     let epgEnabled = saved.epgEnabled !== false;
     let epgOffsetHours = Number(saved.epgOffsetHours) || 0;
@@ -136,16 +140,42 @@ export function renderSetupView(container, ctx, params = {}) {
         }
 
         try {
+            const targetId = config.id || draftProfileId;
+            if (isKidsMode && !getParentalConfig(null, targetId).pin) {
+                loading = false;
+                errorMsg = t("kidsPinRequired");
+                render();
+                return;
+            }
+            const editingNonActive = Boolean(editProfile && editProfile.id && editProfile.id !== getActiveProfileId());
             const enriched = {
                 ...config,
+                id: targetId,
                 epgUrl: config.epgUrl !== undefined ? config.epgUrl : (container.querySelector("#inp-epg-url") ? container.querySelector("#inp-epg-url").value.trim() : ""),
                 epgEnabled,
                 epgOffsetHours,
                 isKidsMode
             };
-            await ctx.connectPlaylist(enriched);
+            const savedTarget = await ctx.connectPlaylist(enriched, { activate: !editingNonActive });
             if (pairing) pairing.stop();
+            if (editingNonActive) {
+                ctx.showToast(t("sourceSaved"));
+                ctx.navigate("home");
+                openSourcesModal(ctx);
+                return;
+            }
             ctx.navigate("home");
+            if (savedTarget && savedTarget.isKidsMode) {
+                const prefs = getCatalogPreferences(null, savedTarget.id);
+                const allowed = prefs.kidsAllowedCategories || {};
+                const totalAllowed =
+                    (allowed.live ? allowed.live.length : 0) +
+                    (allowed.vod ? allowed.vod.length : 0) +
+                    (allowed.series ? allowed.series.length : 0);
+                if (totalAllowed === 0) {
+                    openKidsCategoriesModal(ctx);
+                }
+            }
         } catch (err) {
             errorMsg = err.message || t("failedToLoadPlaylist");
             loading = false;
@@ -349,13 +379,42 @@ export function renderSetupView(container, ctx, params = {}) {
             container.querySelector("#btn-epg-offset-minus").textContent = `EPG ${epgOffsetHours >= 0 ? `+${epgOffsetHours}h` : `${epgOffsetHours}h`} −`;
         });
         container.querySelector("#btn-kids-toggle").addEventListener("click", () => {
-            isKidsMode = !isKidsMode;
-            container.querySelector("#btn-kids-toggle").textContent = `${t("kidsModeLabel")}: ${isKidsMode ? t("enabled") : t("disabled")}`;
+            if (!isKidsMode) {
+                const hasPin = Boolean(getParentalConfig(null, draftProfileId).pin);
+                if (!hasPin) {
+                    openPinModal(
+                        ctx,
+                        () => {
+                            isKidsMode = true;
+                            render();
+                        },
+                        {
+                            mode: "set",
+                            profileId: draftProfileId,
+                            title: t("kidsModeLabel"),
+                            prompt: t("kidsPinRequired")
+                        }
+                    );
+                    return;
+                }
+                isKidsMode = true;
+                container.querySelector("#btn-kids-toggle").textContent = `${t("kidsModeLabel")}: ${t("enabled")}`;
+            } else {
+                requireCurrentPin(
+                    ctx,
+                    () => {
+                        isKidsMode = false;
+                        render();
+                    },
+                    draftProfileId,
+                    { title: t("kidsModeLabel"), prompt: t("enterPinForSettings") }
+                );
+            }
         });
 
         container.querySelector("#btn-connect").addEventListener("click", () => {
             const name = container.querySelector("#inp-profile-name").value.trim();
-            const existingId = saved.id || undefined;
+            const existingId = saved.id || draftProfileId;
             if (mode === "xtream") {
                 const serverUrl = container.querySelector("#inp-server").value.trim();
                 const username = container.querySelector("#inp-user").value.trim();

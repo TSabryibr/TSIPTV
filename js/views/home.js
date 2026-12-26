@@ -6,6 +6,7 @@ import { escapeHtml } from "../utils/html.js";
 import { renderBrandLogo } from "../utils/logo.js";
 import { requireCurrentPin } from "./pin-modal.js";
 import { openSourcesModal } from "./sources-modal.js";
+import { openKidsCategoriesModal } from "./kids-categories-modal.js";
 
 function formatTime(ms) {
     const sec = Math.max(0, Math.floor(ms / 1000));
@@ -18,30 +19,42 @@ function formatTime(ms) {
 
 export function renderHomeView(container, ctx) {
     const { channels, movies, series } = ctx.store.data;
-    const resumeItems = getResumeList()
-        .filter((item) => {
-            if (item.categoryId && isCategoryLocked(item.categoryId)) return false;
-            if (item.type === "vod") {
-                const vod = ctx.store.resolveVodById(item.id);
-                return !vod || !isCategoryLocked(vod.categoryId);
-            }
-            if (item.type === "episode" && item.seriesId) {
-                const s = series.find((x) => x.seriesId === item.seriesId);
-                return !s || !isCategoryLocked(s.categoryId);
-            }
-            return true;
-        })
-        .slice(0, 5);
-
     const cfg = ctx.store.config;
     const profileId = (cfg && cfg.id) || getActiveProfileId();
     const prefs = getCatalogPreferences(null, profileId);
     const isKids = Boolean(cfg && cfg.isKidsMode);
 
+    const resumeItems = getResumeList()
+        .filter((item) => {
+            if (item.categoryId && isCategoryLocked(item.categoryId)) return false;
+            if (item.type === "vod") {
+                const vod = ctx.store.resolveVodById(item.id);
+                if (vod && isCategoryLocked(vod.categoryId)) return false;
+                const catId = (vod && vod.categoryId) || item.categoryId;
+                if (isItemHidden("vod", item.id, catId, prefs, cfg)) return false;
+                return true;
+            }
+            if (item.type === "episode") {
+                const s = item.seriesId ? series.find((x) => x.seriesId === item.seriesId) : null;
+                if (s && isCategoryLocked(s.categoryId)) return false;
+                const catId = (s && s.categoryId) || item.categoryId;
+                if (isItemHidden("series", item.seriesId || item.id, catId, prefs, cfg)) return false;
+                return true;
+            }
+            return !isKids;
+        })
+        .slice(0, 5);
+
     const recentLiveChannels = getRecentChannelIds()
         .map((id) => channels.find((c) => c.id === id))
-        .filter((c) => c && !isCategoryLocked(c.categoryId) && !isItemHidden("live", c.id, c.categoryId, prefs))
+        .filter((c) => c && !isCategoryLocked(c.categoryId) && !isItemHidden("live", c.id, c.categoryId, prefs, cfg))
         .slice(0, 6);
+
+    const kidsAllowed = (prefs && prefs.kidsAllowedCategories) || {};
+    const kidsTotalAllowed =
+        (kidsAllowed.live ? kidsAllowed.live.length : 0) +
+        (kidsAllowed.vod ? kidsAllowed.vod.length : 0) +
+        (kidsAllowed.series ? kidsAllowed.series.length : 0);
 
     const profileLabel =
         (cfg && cfg.name) || (cfg && cfg.type ? cfg.type.toUpperCase() : "IPTV");
@@ -97,6 +110,17 @@ export function renderHomeView(container, ctx) {
                         : ""
                 }
             </div>
+
+            ${
+                isKids && kidsTotalAllowed === 0
+                    ? `
+                <div class="panel" style="padding:20px 28px;flex-direction:row;align-items:center;justify-content:space-between;gap:16px;">
+                    <div style="font-size:20px;color:var(--text-secondary);">${escapeHtml(t("kidsNoCategoriesYet"))}</div>
+                    <button id="btn-kids-setup-cats" class="btn btn-primary btn-sm" data-focusable>${escapeHtml(t("kidsAllowedBtn"))}</button>
+                </div>
+            `
+                    : ""
+            }
 
             ${
                 resumeItems.length > 0
@@ -245,10 +269,25 @@ export function renderHomeView(container, ctx) {
         });
     });
 
+    const kidsCatsBtn = container.querySelector("#btn-kids-setup-cats");
+    if (kidsCatsBtn) {
+        kidsCatsBtn.addEventListener("click", () => {
+            requireCurrentPin(
+                ctx,
+                () => openKidsCategoriesModal(ctx, { onDone: () => renderHomeView(container, ctx) }),
+                profileId,
+                { title: t("kidsAllowedTitle"), prompt: t("enterPinForSettings") }
+            );
+        });
+    }
+
     container.querySelectorAll("[data-home-recent]").forEach((btn) => {
         btn.addEventListener("click", () => {
             const ch = recentLiveChannels[Number(btn.dataset.homeRecent)];
             if (!ch) return;
+            const visibleChannels = channels.filter(
+                (c) => !isCategoryLocked(c.categoryId) && !isItemHidden("live", c.id, c.categoryId, prefs, cfg)
+            );
             ctx.playMedia({
                 id: ch.id,
                 streamId: ch.streamId,
@@ -259,8 +298,8 @@ export function renderHomeView(container, ctx) {
                 streamUrl: ch.streamUrl,
                 fallbackUrl: ch.fallbackUrl,
                 fallbackUrl2: ch.fallbackUrl2,
-                channelList: channels,
-                channelIndex: Math.max(0, channels.indexOf(ch))
+                channelList: visibleChannels,
+                channelIndex: Math.max(0, visibleChannels.indexOf(ch))
             });
         });
     });

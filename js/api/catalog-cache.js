@@ -79,6 +79,8 @@ export async function getCachedEpg(profileId) {
 export async function setCachedEpg(profileId, payload, cachedAt = Date.now()) {
     if (!profileId || !payload) return;
     return setCachedCatalog(`epg:${profileId}`, {
+        profileId,
+        urlHash: payload.urlHash || "",
         entries: payload.entries || [],
         nameIndex: payload.nameIndex || [],
         cachedAt

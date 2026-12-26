@@ -1,10 +1,13 @@
 import {
     PlaylistStore,
     getActiveProfileId,
+    getDefaultProfile,
     getDefaultProfileId,
     getPlaylistConfig,
     recordProfileStatus,
-    savePlaylistConfig
+    saveProfile,
+    savePlaylistConfig,
+    setActiveProfileId
 } from "./api/playlist-store.js";
 import { applyTheme, getSettings } from "./api/settings-store.js";
 import { applyDocumentDirection, getLanguage, setLanguage, t } from "./i18n.js";
@@ -19,6 +22,7 @@ import { renderPlayerView } from "./views/player.js";
 import { renderSearchView } from "./views/search.js";
 import { renderSettingsView } from "./views/settings.js";
 import { renderWelcomeView } from "./views/welcome.js";
+import { requireCurrentPin } from "./views/pin-modal.js";
 
 const TIZEN_KEYS = [
     "MediaPlay",
@@ -80,14 +84,22 @@ class App {
         setLanguage(next);
     }
 
-    async connectPlaylist(config) {
+    clearActiveStore() {
+        this.store.config = null;
+        this.store.data = { channels: [], movies: [], series: [] };
+    }
+
+    async connectPlaylist(config, options = {}) {
+        const activate = options.activate !== false;
         // Validate by loading first; only persist if login/parse succeeds
         const tempStore = new PlaylistStore();
         const data = await tempStore.loadFromConfig(config);
-        const saved = savePlaylistConfig(config);
+        const saved = saveProfile(config, null, { activate });
         const target = saved || config;
-        this.store.config = target;
-        this.store.data = data;
+        if (activate || (this.store.config && this.store.config.id === target.id)) {
+            this.store.config = target;
+            this.store.data = data;
+        }
         if (target.id) {
             recordProfileStatus(target.id, {
                 ok: true,
@@ -99,9 +111,19 @@ class App {
             });
             import("./api/catalog-cache.js").then((m) => m.setCachedCatalog(target.id, data)).catch(() => {});
         }
+        return target;
     }
 
     navigate(viewName, params = {}) {
+        if ((viewName === "setup" || viewName === "settings") && this.store.config && this.store.config.isKidsMode && !(params && params._kidsPinVerified)) {
+            requireCurrentPin(
+                this,
+                () => this.navigate(viewName, { ...params, _kidsPinVerified: true }),
+                this.store.config.id,
+                { title: t("kidsModeLabel"), prompt: t("enterPinForSettings") }
+            );
+            return;
+        }
         if (this.viewCleanup) {
             this.viewCleanup();
             this.viewCleanup = null;
@@ -188,6 +210,15 @@ class App {
             return;
         }
         if (this.currentView === "home") {
+            if (this.store.config && this.store.config.isKidsMode) {
+                requireCurrentPin(
+                    this,
+                    () => this.navigate("welcome"),
+                    this.store.config.id,
+                    { title: t("kidsModeLabel"), prompt: t("enterPinForSettings") }
+                );
+                return;
+            }
             this.navigate("welcome");
             return;
         }
@@ -391,37 +422,55 @@ class App {
 
     async _bootSequence() {
         const settings = getSettings();
-        const defaultId = getDefaultProfileId();
-        const saved =
-            (defaultId && getPlaylistConfig && (() => {
-                const prof = getPlaylistConfig();
-                return prof;
-            })()) || getPlaylistConfig();
-        if (settings.autoLoadLast && saved) {
+        const target = getDefaultProfile();
+        if (settings.autoLoadLast && target) {
             try {
-                const cached = await this.store.loadCached(saved);
+                const cached = await this.store.loadCached(target);
                 if (cached) {
-                    this.store.config = saved;
+                    setActiveProfileId(target.id);
+                    this.store.config = target;
                     this.navigate("home");
-                    const openedId = saved.id;
+                    const openedId = target.id;
                     const bgStore = new PlaylistStore();
                     bgStore
-                        .loadFromConfig(saved)
+                        .loadFromConfig(target)
                         .then((fresh) => {
+                            recordProfileStatus(openedId, {
+                                ok: true,
+                                counts: {
+                                    channels: fresh.channels.length,
+                                    movies: fresh.movies.length,
+                                    series: fresh.series.length
+                                }
+                            });
                             if (getActiveProfileId() !== openedId) return;
                             this.store.data = fresh;
-                            this.store.config = saved;
+                            this.store.config = target;
                             if (this.currentView === "home") this.navigate("home");
                         })
-                        .catch(() => {});
+                        .catch((err) => {
+                            recordProfileStatus(openedId, { ok: false, error: err });
+                        });
                     return;
                 }
-                await this.store.loadFromConfig(saved);
-                this.store.config = saved;
+                await this.store.loadFromConfig(target);
+                setActiveProfileId(target.id);
+                this.store.config = target;
+                recordProfileStatus(target.id, {
+                    ok: true,
+                    counts: {
+                        channels: this.store.data.channels.length,
+                        movies: this.store.data.movies.length,
+                        series: this.store.data.series.length
+                    }
+                });
                 this.navigate("home");
                 return;
-            } catch {
-                // Fall back to welcome screen if auto-load fails
+            } catch (err) {
+                if (target.id) {
+                    recordProfileStatus(target.id, { ok: false, error: err });
+                }
+                this.clearActiveStore();
             }
         }
         this.navigate("welcome");

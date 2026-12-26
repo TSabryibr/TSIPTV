@@ -43,7 +43,8 @@ export function renderWelcomeView(container, ctx) {
                     try {
                         deleteProfile(profile.id);
                         if (ctx.store.config && ctx.store.config.id === profile.id) {
-                            ctx.store.config = null;
+                            if (ctx.clearActiveStore) ctx.clearActiveStore();
+                            else ctx.store.config = null;
                         }
                     } catch {
                         errorMsg = t("storageFull");
@@ -61,6 +62,21 @@ export function renderWelcomeView(container, ctx) {
 
     async function openProfile(profile) {
         if (loadingId) return;
+        const activeId = getActiveProfileId();
+        const activeProf = getProfiles().find((p) => p.id === activeId);
+        if (activeProf && activeProf.isKidsMode && activeProf.id !== profile.id) {
+            requireCurrentPin(
+                ctx,
+                () => openProfileCore(profile),
+                activeProf.id,
+                { title: t("kidsModeLabel"), prompt: t("enterPinForSettings") }
+            );
+            return;
+        }
+        await openProfileCore(profile);
+    }
+
+    async function openProfileCore(profile) {
         loadingId = profile.id;
         errorMsg = "";
         render();

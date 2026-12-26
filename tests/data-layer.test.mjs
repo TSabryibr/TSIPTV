@@ -915,3 +915,135 @@ test("backup export omits secrets and import validates and restores preferences"
 
     assert.throws(() => parseAndValidateBackup('{"version": 999}'), /Unsupported backup version/);
 });
+
+test("getDefaultProfile resolves default over active, cleans missing default, and saveProfile supports activate=false", async () => {
+    const mod = await import("../js/api/playlist-store.js");
+    const storage = createMemoryStorage();
+    const pA = mod.saveProfile({ type: "m3u", name: "Source A", m3uUrl: "http://a.test/1.m3u" }, storage);
+    const pB = mod.saveProfile({ type: "m3u", name: "Source B", m3uUrl: "http://b.test/2.m3u" }, storage);
+    // Active is pB; set Active to pA and Default to pB
+    mod.setActiveProfileId(pA.id, storage);
+    mod.setDefaultProfileId(pB.id, storage);
+
+    assert.equal(mod.getDefaultProfile(storage).id, pB.id);
+    assert.equal(mod.getPlaylistConfig(storage).id, pA.id);
+
+    // Editing non-active pB with activate=false keeps pA active
+    mod.saveProfile({ ...pB, name: "Source B Edited" }, storage, { activate: false });
+    assert.equal(mod.getActiveProfileId(storage), pA.id);
+    assert.equal(mod.getProfileById(pB.id, storage).name, "Source B Edited");
+
+    // Deleting pB clears default and falls back to pA
+    mod.deleteProfile(pB.id, storage);
+    assert.equal(mod.getDefaultProfile(storage).id, pA.id);
+
+    // Corrupt/missing defaultProfileId is cleaned up
+    storage.setItem("tsiptv.defaultProfileId", "missing-id");
+    assert.equal(mod.getDefaultProfile(storage).id, pA.id);
+    assert.equal(storage.getItem("tsiptv.defaultProfileId"), null);
+
+    // Secret redaction in sanitizeErrorMessage
+    assert.equal(mod.sanitizeErrorMessage("Auth failed for myUser / myPass123", ["myUser", "myPass123"]), "Auth failed for [redacted] / [redacted]");
+});
+
+test("kids mode enforces kidsAllowedCategories across categories and items", async () => {
+    const prefsMod = await import("../js/api/catalog-preferences.js");
+    const storage = createMemoryStorage();
+    const kidsProfile = { id: "kids-1", isKidsMode: true };
+    const cats = [{ id: "c-news", name: "News" }, { id: "c-kids", name: "Kids" }, { id: "c-sports", name: "Sports" }];
+
+    // Default safe state: nothing allowed until parent selects
+    let prefs = prefsMod.getCatalogPreferences(storage, kidsProfile.id);
+    assert.equal(prefsMod.applyCategoryPreferences(cats, "live", prefs, false, kidsProfile).length, 0);
+    assert.equal(prefsMod.isItemHidden("live", "ch-1", "c-kids", prefs, kidsProfile), true);
+
+    // Allow c-kids
+    prefsMod.setKidsAllowedCategories("live", ["c-kids"], storage, kidsProfile.id);
+    prefs = prefsMod.getCatalogPreferences(storage, kidsProfile.id);
+    const allowedCats = prefsMod.applyCategoryPreferences(cats, "live", prefs, false, kidsProfile);
+    assert.deepEqual(allowedCats.map((c) => c.id), ["c-kids"]);
+    assert.equal(prefsMod.isItemHidden("live", "ch-1", "c-kids", prefs, kidsProfile), false);
+    assert.equal(prefsMod.isItemHidden("live", "ch-2", "c-news", prefs, kidsProfile), true);
+});
+
+test("backup deep merge preserves existing favorites/newer resume and replace removes stale prefs", async () => {
+    const prefsMod = await import("../js/api/catalog-preferences.js");
+    const storage = createMemoryStorage();
+    const p1 = saveProfile({ type: "m3u", name: "P1", m3uUrl: "http://a.test/1.m3u" }, storage);
+    toggleFavorite("live", "ch-existing", storage, p1.id);
+    saveResumeProgress("vod-1", { type: "vod", title: "Movie", positionMs: 50000, durationMs: 100000 }, storage, p1.id);
+    // Extra profile prefs that should be removed on replace
+    prefsMod.toggleHiddenCategory("live", "cat-x", storage, "old-profile");
+
+    const incoming = {
+        version: 1,
+        exportedAt: Date.now(),
+        settings: { seekStepSec: 30 },
+        profiles: [{ id: p1.id, name: "P1", type: "m3u", host: "a.test" }],
+        favorites: { [p1.id]: { live: { "ch-new": true }, vod: { "mov-1": true } } },
+        resume: { [p1.id]: { "vod-1": { id: "vod-1", type: "vod", title: "Movie", positionMs: 10000, durationMs: 100000, updatedAt: 100 } } },
+        recents: { [p1.id]: ["ch-new", "ch-existing"] },
+        catalogPreferences: { [p1.id]: prefsMod.createEmptyPreferences() }
+    };
+
+    const { data, summary } = parseAndValidateBackup(JSON.stringify(incoming));
+    assert.equal(summary.favoritesCount, 2);
+    applyBackup(data, { mode: "merge", storage });
+
+    // Merge keeps both ch-existing and ch-new in live favorites, and keeps newer resume (50000ms)
+    assert.equal(isFavorite("live", "ch-existing", storage, p1.id), true);
+    assert.equal(isFavorite("live", "ch-new", storage, p1.id), true);
+    assert.equal(isFavorite("vod", "mov-1", storage, p1.id), true);
+    const resList = getResumeList(storage, p1.id);
+    assert.equal(resList.find((r) => r.id === "vod-1").positionMs, 50000);
+    assert.equal(prefsMod.getCatalogPreferences(storage, "old-profile").hiddenCategories.live["cat-x"], true);
+
+    // Replace removes old-profile prefs and replaces favorites with incoming only
+    applyBackup(data, { mode: "replace", storage });
+    assert.equal(isFavorite("live", "ch-existing", storage, p1.id), false);
+    assert.equal(isFavorite("live", "ch-new", storage, p1.id), true);
+    assert.equal(Boolean(prefsMod.getCatalogPreferences(storage, "old-profile").hiddenCategories.live["cat-x"]), false);
+});
+
+test("xmltv handles CDATA, past-only programmes returning null now/next, and URL-matched stale TTL", async () => {
+    const xmltvMod = await import("../js/api/xmltv.js");
+    const nowSec = Math.floor(Date.UTC(2026, 11, 26, 15, 0, 0) / 1000);
+    const xml = `
+        <tv>
+            <programme start="20261226100000 +0000" stop="20261226110000 +0000" channel="ch1">
+                <title><![CDATA[<b>Old Show</b>]]></title>
+                <desc><![CDATA[Past <i>episode</i>]]></desc>
+            </programme>
+        </tv>
+    `;
+    const map = xmltvMod.parseXmltv(xml, nowSec);
+    const entry = map.get("ch1")[0];
+    assert.equal(entry.title, "Old Show");
+    assert.equal(entry.description, "Past episode");
+
+    // All programmes in past -> now: null, next: null
+    const nowNext = xmltvMod.getXmltvNowNext(map, "ch1", nowSec, 0);
+    assert.equal(nowNext.now, null);
+    assert.equal(nowNext.next, null);
+
+    // Stale cache: matching urlHash & within TTL succeeds; mismatched URL or expired TTL fails
+    const url1 = "https://epg.example.com/guide1.xml?token=secret1";
+    const url2 = "https://epg.example.com/guide2.xml?token=secret2";
+    const staleStore = {
+        getCachedEpg: async () => ({
+            urlHash: xmltvMod.hashEpgUrl(url1),
+            cachedAt: Date.now() - 2 * 3600 * 1000,
+            entries: [["ch1", [entry]]],
+            nameIndex: []
+        }),
+        setCachedEpg: async () => {}
+    };
+    const failFetch = async () => { throw new Error("offline"); };
+
+    const hit = await xmltvMod.loadXmltvEpg(url1, failFetch, 5000, "p1", staleStore);
+    assert.equal(hit.stale, true);
+    assert.equal(hit.map.get("ch1").length, 1);
+
+    const mismatch = await xmltvMod.loadXmltvEpg(url2, failFetch, 5000, "p1", staleStore);
+    assert.equal(mismatch.size, 0);
+});
