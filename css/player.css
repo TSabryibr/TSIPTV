@@ -68,23 +68,82 @@
 .seek-row {
     display: flex;
     align-items: center;
-    gap: 20px;
+    gap: 18px;
     font-size: 22px;
     font-variant-numeric: tabular-nums;
 }
 
-.seek-track {
+.seek-bar-btn {
     flex: 1;
+    position: relative;
+    padding: 14px 0;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    outline: none;
+}
+
+.seek-bar-btn.is-disabled {
+    opacity: 0.45;
+    pointer-events: none;
+}
+
+.seek-track {
+    position: relative;
+    width: 100%;
     height: 10px;
     background: rgba(255, 255, 255, 0.22);
     border-radius: 999px;
-    overflow: hidden;
+    transition: height 120ms ease;
+}
+
+.seek-bar-btn.is-focused .seek-track,
+.seek-bar-btn:focus .seek-track,
+.seek-bar-btn.is-scrubbing .seek-track {
+    height: 16px;
+    box-shadow: 0 0 0 3px rgba(229, 160, 13, 0.35);
 }
 
 .seek-fill {
     height: 100%;
     background: var(--accent);
+    border-radius: 999px;
     width: 0%;
+}
+
+.seek-thumb {
+    position: absolute;
+    top: 50%;
+    left: 0%;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 3px solid var(--accent);
+    transform: translate(-50%, -50%) scale(0.8);
+    opacity: 0;
+    transition: transform 120ms ease, opacity 120ms ease;
+    pointer-events: none;
+}
+
+.seek-bar-btn.is-focused .seek-thumb,
+.seek-bar-btn:focus .seek-thumb,
+.seek-bar-btn.is-scrubbing .seek-thumb {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.25);
+}
+
+.seek-delta-badge {
+    padding: 4px 12px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #0b0d12;
+    font-size: 20px;
+    font-weight: 800;
+    min-width: 84px;
+    text-align: center;
 }
 
 .player-controls {
@@ -120,6 +179,26 @@
     text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 12px rgba(0, 0, 0, 0.85);
     pointer-events: none;
     z-index: 15;
+}
+
+.player-subtitle-overlay.sub-small { font-size: 28px; }
+.player-subtitle-overlay.sub-medium { font-size: 36px; }
+.player-subtitle-overlay.sub-large { font-size: 46px; }
+.player-subtitle-overlay.sub-pos-bottom { bottom: 140px; }
+.player-subtitle-overlay.sub-pos-raised { bottom: 230px; }
+
+.player-subtitle-inner {
+    display: inline-block;
+    padding: 6px 18px;
+    border-radius: 10px;
+}
+
+.player-subtitle-overlay.sub-bg-dark .player-subtitle-inner {
+    background: rgba(7, 9, 14, 0.78);
+}
+
+.player-subtitle-overlay.sub-bg-transparent .player-subtitle-inner {
+    background: transparent;
 }
 
 .player-digit-osd {

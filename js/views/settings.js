@@ -5,7 +5,16 @@ import {
     getParentalConfig,
     setParentalPin
 } from "../api/playlist-store.js";
-import { DISPLAY_MODES, THEMES, applyTheme, getSettings, updateSettings } from "../api/settings-store.js";
+import {
+    DISPLAY_MODES,
+    OSD_TIMEOUTS,
+    QUALITY_MODES,
+    SEEK_STEPS,
+    THEMES,
+    applyTheme,
+    getSettings,
+    updateSettings
+} from "../api/settings-store.js";
 import { t } from "../i18n.js";
 import { escapeHtml } from "../utils/html.js";
 import { requireCurrentPin } from "./pin-modal.js";
@@ -28,6 +37,12 @@ function themeLabelText(theme) {
     if (theme === "ocean") return t("themeOcean");
     if (theme === "crimson") return t("themeCrimson");
     return t("themeMidnight");
+}
+
+function qualityLabelText(q) {
+    if (q === "highest") return t("qualityHighest");
+    if (q === "dataSaver") return t("qualityDataSaver");
+    return t("qualityAuto");
 }
 
 export function renderSettingsView(container, ctx) {
@@ -70,6 +85,16 @@ export function renderSettingsView(container, ctx) {
                             <span>${escapeHtml(t("themeLabel"))}</span>
                             <span class="brand-badge">${escapeHtml(themeLabelText(s.theme))}</span>
                         </button>
+
+                        <button id="btn-seek-step" class="channel-row" style="justify-content:space-between;" data-focusable>
+                            <span>${escapeHtml(t("seekStep"))}</span>
+                            <span class="brand-badge">${escapeHtml(`${s.seekStepSec}s`)}</span>
+                        </button>
+
+                        <button id="btn-quality-mode" class="channel-row" style="justify-content:space-between;" data-focusable>
+                            <span>${escapeHtml(t("sectionQuality"))}</span>
+                            <span class="brand-badge">${escapeHtml(qualityLabelText(s.qualityMode))}</span>
+                        </button>
                     </div>
 
                     <div class="panel" style="gap:16px;padding:28px;">
@@ -78,6 +103,16 @@ export function renderSettingsView(container, ctx) {
                         <button id="btn-auto-load" class="channel-row" style="justify-content:space-between;" data-focusable>
                             <span>${escapeHtml(t("autoLoadLast"))}</span>
                             <span class="brand-badge">${escapeHtml(s.autoLoadLast ? t("enabled") : t("disabled"))}</span>
+                        </button>
+
+                        <button id="btn-osd-timeout" class="channel-row" style="justify-content:space-between;" data-focusable>
+                            <span>${escapeHtml(t("osdTimeout"))}</span>
+                            <span class="brand-badge">${escapeHtml(s.osdTimeoutSec === 0 ? t("osdWhilePaused") : `${s.osdTimeoutSec}s`)}</span>
+                        </button>
+
+                        <button id="btn-auto-next" class="channel-row" style="justify-content:space-between;" data-focusable>
+                            <span>${escapeHtml(t("autoPlayNext"))}</span>
+                            <span class="brand-badge">${escapeHtml(s.autoPlayNextEpisode ? t("enabled") : t("disabled"))}</span>
                         </button>
 
                         <div class="channel-row" style="justify-content:space-between;">
@@ -143,6 +178,32 @@ export function renderSettingsView(container, ctx) {
             updateSettings({ theme: next });
             applyTheme(next);
             render("#btn-theme");
+        });
+
+        container.querySelector("#btn-seek-step").addEventListener("click", () => {
+            const idx = SEEK_STEPS.indexOf(Number(s.seekStepSec));
+            const next = SEEK_STEPS[(idx + 1) % SEEK_STEPS.length];
+            updateSettings({ seekStepSec: next });
+            render("#btn-seek-step");
+        });
+
+        container.querySelector("#btn-quality-mode").addEventListener("click", () => {
+            const idx = QUALITY_MODES.indexOf(s.qualityMode);
+            const next = QUALITY_MODES[(idx + 1) % QUALITY_MODES.length];
+            updateSettings({ qualityMode: next });
+            render("#btn-quality-mode");
+        });
+
+        container.querySelector("#btn-osd-timeout").addEventListener("click", () => {
+            const idx = OSD_TIMEOUTS.indexOf(Number(s.osdTimeoutSec));
+            const next = OSD_TIMEOUTS[(idx + 1) % OSD_TIMEOUTS.length];
+            updateSettings({ osdTimeoutSec: next });
+            render("#btn-osd-timeout");
+        });
+
+        container.querySelector("#btn-auto-next").addEventListener("click", () => {
+            updateSettings({ autoPlayNextEpisode: !s.autoPlayNextEpisode });
+            render("#btn-auto-next");
         });
 
         container.querySelector("#btn-auto-load").addEventListener("click", () => {

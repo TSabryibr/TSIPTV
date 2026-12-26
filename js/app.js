@@ -154,6 +154,14 @@ class App {
             return;
         }
         if (this.currentView === "player" && this.playerController) {
+            if (this.playerController.isScrubbing && this.playerController.isScrubbing()) {
+                this.playerController.cancelScrub();
+                return;
+            }
+            if (this.playerController.hasOpenDrawer && this.playerController.hasOpenDrawer()) {
+                this.playerController.closeDrawer();
+                return;
+            }
             this.playerController.onRemoteKey("back");
             return;
         }
@@ -266,6 +274,33 @@ class App {
                 ) {
                     e.preventDefault();
                     this.playerController.wakeOsd();
+                    return;
+                }
+
+                // Route D-pad / Enter when Seek Bar is focused or scrubbing
+                if (key === "ArrowLeft" || key === "ArrowRight") {
+                    const activeEl = this.focus.current || document.activeElement;
+                    const seekFocused = activeEl && activeEl.id === "seek-bar";
+                    if (
+                        (this.playerController.isScrubbing && this.playerController.isScrubbing()) ||
+                        (seekFocused && this.focus.scopeStack.length === 0)
+                    ) {
+                        const dir = key === "ArrowLeft" ? "left" : "right";
+                        if (this.playerController.onDpad && this.playerController.onDpad(dir, { repeat: Boolean(e.repeat) })) {
+                            e.preventDefault();
+                            return;
+                        }
+                    }
+                }
+
+                if ((key === "ArrowUp" || key === "ArrowDown") && this.playerController.isScrubbing && this.playerController.isScrubbing()) {
+                    this.playerController.cancelScrub();
+                    // Fall through to normal FocusManager movement
+                }
+
+                if ((key === "Enter" || code === 13) && this.playerController.isScrubbing && this.playerController.isScrubbing()) {
+                    e.preventDefault();
+                    this.playerController.confirmScrub();
                     return;
                 }
             }

@@ -578,3 +578,129 @@ test("deleteProfile avoids phantom cache state if setItem throws mid-delete", ()
     assert.equal(isFavorite("live", "ch-99", storage, p1.id), true);
     assert.equal(getProfiles(storage).length, 1);
 });
+
+import {
+    clampSeekTarget,
+    formatDelta,
+    formatRemaining,
+    nextScrubTarget,
+    parseTrackLabel
+} from "../js/player/player-helpers.js";
+import { validateSettingsPatch } from "../js/api/settings-store.js";
+
+test("player-helpers clampSeekTarget, formatRemaining, and formatDelta behave accurately", () => {
+    assert.equal(clampSeekTarget(-5000, 120000), 0);
+    assert.equal(clampSeekTarget(125000, 120000), 119000);
+    assert.equal(clampSeekTarget(45000, 120000), 45000);
+    assert.equal(formatRemaining(30000, 120000), "-1:30");
+    assert.equal(formatDelta(150000), "+2:30");
+    assert.equal(formatDelta(-45000), "-0:45");
+});
+
+test("nextScrubTarget accelerates steps, caps short content, and resets on reversal or pause", () => {
+    let s = { startMs: 0, targetMs: 0, repeatCount: 0, lastDirection: null, lastMoveAt: 0 };
+    const durLong = 2 * 3600 * 1000; // 2 hours
+    let t0 = 1000;
+
+    // First press: +10s
+    s = nextScrubTarget(s, "right", { durationMs: durLong, nowMs: t0, repeat: false });
+    assert.equal(s.targetMs, 10000);
+
+    // Accelerate through 30s at repeatCount >= 3
+    for (let i = 0; i < 3; i++) {
+        t0 += 150;
+        s = nextScrubTarget(s, "right", { durationMs: durLong, nowMs: t0, repeat: true });
+    }
+    assert.equal(s.repeatCount, 3);
+    assert.equal(s.targetMs, 10000 + 10000 + 10000 + 30000);
+
+    // Direction reversal resets step to 10s
+    t0 += 150;
+    s = nextScrubTarget(s, "left", { durationMs: durLong, nowMs: t0, repeat: false });
+    assert.equal(s.repeatCount, 0);
+    assert.equal(s.targetMs, 50000);
+
+    // Pause > 1s resets step to 10s
+    t0 += 1500;
+    s = nextScrubTarget(s, "left", { durationMs: durLong, nowMs: t0, repeat: false });
+    assert.equal(s.repeatCount, 0);
+    assert.equal(s.targetMs, 40000);
+
+    // Short episode (60s): max step capped at 10% (6000ms)
+    let shortState = { startMs: 0, targetMs: 0, repeatCount: 10, lastDirection: "right", lastMoveAt: 1000 };
+    shortState = nextScrubTarget(shortState, "right", { durationMs: 60000, nowMs: 1100, repeat: true });
+    assert.equal(shortState.targetMs, 6000);
+});
+
+test("validateSettingsPatch rejects invalid playback values", () => {
+    const clean = validateSettingsPatch({
+        seekStepSec: 999,
+        osdTimeoutSec: 5,
+        displayMode: "BAD_MODE",
+        subtitleSize: "large",
+        qualityMode: "invalid"
+    });
+    assert.equal("seekStepSec" in clean, false);
+    assert.equal(clean.osdTimeoutSec, 5);
+    assert.equal("displayMode" in clean, false);
+    assert.equal(clean.subtitleSize, "large");
+    assert.equal("qualityMode" in clean, false);
+});
+
+test("parseTrackLabel handles valid, malformed, and empty extra_info", () => {
+    assert.equal(parseTrackLabel({ extra_info: '{"language":"ara","codec":"aac"}' }, 0, "Audio"), "ara (aac)");
+    assert.equal(parseTrackLabel({ extra_info: "{bad json" }, 1, "Audio"), "Audio 2");
+    assert.equal(parseTrackLabel({}, 2, "Subtitle"), "Subtitle 3");
+});
+
+test("AvPlayAdapter.seekTo clamps target, reports error, and ignores stale seek callbacks", async () => {
+    let lastSeekTarget = null;
+    let pendingSuccess = null;
+    globalThis.window = {
+        innerWidth: 1920,
+        innerHeight: 1080,
+        webapis: {
+            avplay: {
+                open() {},
+                setDisplayRect() {},
+                setDisplayMethod() {},
+                setTimeoutForBuffering() {},
+                setStreamingProperty() {},
+                setListener() {},
+                getState() { return "PLAYING"; },
+                getDuration() { return 100000; },
+                stop() {},
+                close() {},
+                play() {},
+                prepareAsync() {},
+                seekTo(ms, onOk) {
+                    lastSeekTarget = ms;
+                    pendingSuccess = onOk;
+                }
+            }
+        }
+    };
+    globalThis.document = { getElementById: () => null };
+    const { AvPlayAdapter } = await import("../js/player/avplay-adapter.js");
+    const adapter = new AvPlayAdapter();
+
+    let okCount = 0;
+    let okVal = null;
+    adapter.seekTo(120000, {
+        onSuccess: (ms) => { okCount += 1; okVal = ms; }
+    });
+    assert.equal(lastSeekTarget, 99000);
+    // Simulate closing/changing media before seek callback fires
+    const staleCb = pendingSuccess;
+    adapter.close();
+    staleCb();
+    assert.equal(okCount, 0, "Stale seek callback after close must be ignored");
+
+    // Normal seek success
+    adapter.seekTo(25000, {
+        onSuccess: (ms) => { okCount += 1; okVal = ms; }
+    });
+    pendingSuccess();
+    assert.equal(okCount, 1);
+    assert.equal(okVal, 25000);
+});

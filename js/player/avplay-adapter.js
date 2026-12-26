@@ -1,4 +1,5 @@
 import { DISPLAY_MODES, getSettings, updateSettings } from "../api/settings-store.js";
+import { clampSeekTarget } from "./player-helpers.js";
 
 /**
  * Video playback adapter supporting Samsung Tizen AVPlay with HTML5 <video> fallback.
@@ -12,6 +13,7 @@ export class AvPlayAdapter {
         this.url = "";
         this.callbacks = {};
         this.playToken = 0;
+        this.seekToken = 0;
         this.wasPlayingBeforeSuspend = false;
         this._boundVideoHandlers = false;
     }
@@ -50,19 +52,39 @@ export class AvPlayAdapter {
         }
     }
 
-    cycleDisplayMode() {
-        const cur = getSettings().displayMode;
-        const idx = DISPLAY_MODES.indexOf(cur);
-        const next = DISPLAY_MODES[(idx + 1) % DISPLAY_MODES.length];
-        updateSettings({ displayMode: next });
+    getDisplayMode() {
+        return getSettings().displayMode || "PLAYER_DISPLAY_MODE_LETTER_BOX";
+    }
+
+    setDisplayMode(mode) {
+        if (DISPLAY_MODES.indexOf(mode) < 0) return this.getDisplayMode();
+        updateSettings({ displayMode: mode });
         if (this.isTizen) {
             try {
-                window.webapis.avplay.setDisplayMethod(next);
+                window.webapis.avplay.setDisplayMethod(mode);
             } catch {
                 // Ignore
             }
         }
-        return next;
+        return mode;
+    }
+
+    cycleDisplayMode() {
+        const cur = this.getDisplayMode();
+        const idx = DISPLAY_MODES.indexOf(cur);
+        const next = DISPLAY_MODES[(idx + 1) % DISPLAY_MODES.length];
+        return this.setDisplayMode(next);
+    }
+
+    getPlaybackState() {
+        if (this.isTizen) {
+            try {
+                return window.webapis.avplay.getState() || this.state;
+            } catch {
+                return this.state;
+            }
+        }
+        return this.state;
     }
 
     openAndPlay(url, startPositionMs = 0, customRect = null) {
@@ -113,10 +135,18 @@ export class AvPlayAdapter {
             }
             if (/\.m3u8(\?|$)/i.test(url)) {
                 try {
-                    avplay.setStreamingProperty(
-                        "ADAPTIVE_INFO",
-                        "BITRATES=1500000~50000000|STARTBITRATE=HIGHEST|SKIPBITRATE=LOWEST"
-                    );
+                    const qMode = getSettings().qualityMode || "auto";
+                    if (qMode === "highest") {
+                        avplay.setStreamingProperty(
+                            "ADAPTIVE_INFO",
+                            "BITRATES=1500000~50000000|STARTBITRATE=HIGHEST|SKIPBITRATE=LOWEST"
+                        );
+                    } else if (qMode === "dataSaver") {
+                        avplay.setStreamingProperty(
+                            "ADAPTIVE_INFO",
+                            "BITRATES=300000~2500000|STARTBITRATE=LOWEST"
+                        );
+                    }
                 } catch {
                     // Ignore if unsupported
                 }
@@ -126,6 +156,10 @@ export class AvPlayAdapter {
                 onbufferingstart: () => {
                     if (token !== this.playToken) return;
                     this.callbacks.onBuffering && this.callbacks.onBuffering(true);
+                },
+                onbufferingprogress: (percent) => {
+                    if (token !== this.playToken) return;
+                    this.callbacks.onBufferingProgress && this.callbacks.onBufferingProgress(percent);
                 },
                 onbufferingcomplete: () => {
                     if (token !== this.playToken) return;
@@ -288,23 +322,62 @@ export class AvPlayAdapter {
         return false;
     }
 
-    seekBy(deltaMs) {
+    seekTo(targetMs, { onSuccess, onError } = {}) {
+        const duration = this.getDuration();
+        const clamped = clampSeekTarget(targetMs, duration);
+        this.seekToken += 1;
+        const sToken = this.seekToken;
+        const pToken = this.playToken;
+
         if (this.isTizen) {
             const avplay = window.webapis.avplay;
             try {
-                if (deltaMs >= 0) avplay.jumpForward(deltaMs);
-                else avplay.jumpBackward(Math.abs(deltaMs));
-            } catch {
-                // Ignore for live streams
+                const st = avplay.getState();
+                if (st !== "PLAYING" && st !== "PAUSED" && st !== "READY") {
+                    onError && onError(new Error(`Cannot seek in state ${st}`));
+                    return false;
+                }
+                avplay.seekTo(
+                    clamped,
+                    () => {
+                        if (sToken !== this.seekToken || pToken !== this.playToken) return;
+                        onSuccess && onSuccess(clamped);
+                    },
+                    (err) => {
+                        if (sToken !== this.seekToken || pToken !== this.playToken) return;
+                        onError && onError(err instanceof Error ? err : new Error(String(err || "Seek failed")));
+                    }
+                );
+                return true;
+            } catch (err) {
+                if (sToken === this.seekToken && pToken === this.playToken) {
+                    onError && onError(err instanceof Error ? err : new Error("Seek failed"));
+                }
+                return false;
             }
-            return;
         }
+
         if (this.videoEl && isFinite(this.videoEl.duration)) {
-            this.videoEl.currentTime = Math.max(
-                0,
-                Math.min(this.videoEl.duration, this.videoEl.currentTime + deltaMs / 1000)
-            );
+            const targetSec = clamped / 1000;
+            const onSeeked = () => {
+                if (sToken !== this.seekToken || pToken !== this.playToken) return;
+                onSuccess && onSuccess(clamped);
+            };
+            if (Math.abs((this.videoEl.currentTime || 0) - targetSec) < 0.05) {
+                onSuccess && onSuccess(clamped);
+                return true;
+            }
+            this.videoEl.addEventListener("seeked", onSeeked, { once: true });
+            this.videoEl.currentTime = targetSec;
+            return true;
         }
+        onError && onError(new Error("Seek unavailable"));
+        return false;
+    }
+
+    seekBy(deltaMs, callbacks = {}) {
+        const cur = this.getCurrentTime();
+        return this.seekTo(cur + deltaMs, callbacks);
     }
 
     getCurrentTime() {
@@ -341,12 +414,38 @@ export class AvPlayAdapter {
     }
 
     selectTrack(type, index) {
-        if (!this.isTizen) return;
+        if (!this.isTizen) return false;
         try {
             window.webapis.avplay.setSelectTrack(type, index);
+            return true;
         } catch {
-            // Ignore unsupported track switches
+            return false;
         }
+    }
+
+    getCurrentStreamInfo() {
+        if (!this.isTizen) return [];
+        try {
+            return window.webapis.avplay.getCurrentStreamInfo() || [];
+        } catch {
+            return [];
+        }
+    }
+
+    getVideoSize() {
+        if (this.isTizen && this.objectEl) {
+            return {
+                width: this.objectEl.clientWidth || 1920,
+                height: this.objectEl.clientHeight || 1080
+            };
+        }
+        if (this.videoEl && this.videoEl.videoWidth) {
+            return {
+                width: this.videoEl.videoWidth,
+                height: this.videoEl.videoHeight
+            };
+        }
+        return null;
     }
 
     suspend() {
@@ -383,6 +482,7 @@ export class AvPlayAdapter {
 
     close() {
         this.playToken += 1;
+        this.seekToken += 1;
         this.customRect = null;
         this.url = "";
         this._setScreenSaver(true);
