@@ -26,7 +26,7 @@ const DICT = {
         switchProfile: "Switch",
         deleteProfile: "Delete",
         reloadPlaylist: "Reload Playlist",
-        playlistSettings: "Profiles & Settings",
+        playlistSettings: "Edit Playlist",
         languageBtn: "العربية",
         liveTv: "Live TV",
         movies: "Movies",
@@ -153,7 +153,10 @@ const DICT = {
         themeMidnight: "Midnight Gold",
         themeOled: "True Black OLED",
         themeOcean: "Deep Ocean",
-        themeCrimson: "Crimson Cinema"
+        themeCrimson: "Crimson Cinema",
+        remoteHint: "▲▼◀▶ Navigate  •  OK Select  •  0–9 Channel Jump  •  Back Exit",
+        welcomePills: "Live TV  •  4K Movies & Series  •  Catch-up  •  QR Phone Setup",
+        homeTip: "Tip: Press 0–9 in Live TV to jump to a channel, or open Settings for OLED & Ocean themes."
     },
     ar: {
         appName: "TSIPTV",
@@ -180,7 +183,7 @@ const DICT = {
         switchProfile: "تشغيل",
         deleteProfile: "حذف",
         reloadPlaylist: "تحديث القائمة",
-        playlistSettings: "الملفات والإعدادات",
+        playlistSettings: "تعديل القائمة",
         languageBtn: "English",
         liveTv: "البث المباشر",
         movies: "الأفلام",
@@ -307,7 +310,10 @@ const DICT = {
         themeMidnight: "الذهبي الليلي",
         themeOled: "أسود OLED",
         themeOcean: "أزرق المحيط",
-        themeCrimson: "أحمر السينما"
+        themeCrimson: "أحمر السينما",
+        remoteHint: "▲▼◀▶ تنقل  •  OK اختيار  •  0–9 رقم القناة  •  رجوع خروج",
+        welcomePills: "بث مباشر  •  أفلام ومسلسلات  •  إعادة المشاهدة  •  إعداد QR",
+        homeTip: "نصيحة: اضغط 0–9 في البث المباشر للانتقال للقناة، أو افتح الإعدادات لتغيير المظهر."
     }
 };
 

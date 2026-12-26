@@ -1,10 +1,10 @@
 :root {
-    --bg-primary: #0b0d12;
-    --bg-surface: #141821;
-    --bg-elevated: #1c2230;
-    --bg-card: #181d27;
-    --bg-glass: rgba(11, 13, 18, 0.82);
-    --app-bg-gradient: radial-gradient(circle at 80% 10%, #192033 0%, #0b0d12 55%);
+    --bg-primary: #07090e;
+    --bg-surface: #111622;
+    --bg-elevated: #192133;
+    --bg-card: #131926;
+    --bg-glass: rgba(7, 9, 14, 0.88);
+    --app-bg-gradient: radial-gradient(circle at 75% 15%, #161f35 0%, #07090e 65%);
 
     --text-primary: #f3f5f9;
     --text-secondary: #a4aec0;

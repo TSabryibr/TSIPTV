@@ -134,6 +134,14 @@ export function renderHomeView(container, ctx) {
             `
                     : ""
             }
+            ${
+                resumeItems.length === 0 && recentLiveChannels.length === 0
+                    ? `<div class="panel" style="padding:24px 32px;flex-direction:row;align-items:center;justify-content:space-between;margin-top:auto;">
+                        <span style="color:var(--text-secondary);font-size:21px;">${escapeHtml(t("homeTip"))}</span>
+                        <span style="color:var(--text-muted);font-size:18px;">${escapeHtml(t("remoteHint"))}</span>
+                    </div>`
+                    : ""
+            }
         </div>
     `;
 

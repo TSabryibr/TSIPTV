@@ -112,27 +112,34 @@ export function renderWelcomeView(container, ctx) {
                     <button class="btn btn-secondary btn-sm" id="btn-lang" data-focusable>${escapeHtml(t("languageBtn"))}</button>
                 </div>
             </div>
-            <div class="home-content" style="justify-content:center;align-items:center;text-align:center;gap:32px;">
-                <div style="display:flex;flex-direction:column;align-items:center;gap:14px;max-width:840px;">
-                    ${renderBrandLogo(88)}
-                    <h1 style="font-size:48px;font-weight:800;letter-spacing:0.02em;">${escapeHtml(t("welcomeTitle"))}</h1>
+            <div class="home-content" style="justify-content:space-between;align-items:center;text-align:center;padding:40px 64px 32px;">
+                <div style="display:flex;flex-direction:column;align-items:center;gap:12px;max-width:920px;margin-top:12px;">
+                    ${renderBrandLogo(96)}
+                    <h1 style="font-size:52px;font-weight:800;letter-spacing:0.02em;">${escapeHtml(t("welcomeTitle"))}</h1>
                     <p style="font-size:24px;color:var(--text-secondary);">${escapeHtml(t("welcomeSubtitle"))}</p>
+                    <div style="margin-top:4px;padding:6px 20px;border-radius:999px;background:var(--accent-soft);border:1px solid rgba(255,255,255,0.08);color:var(--accent);font-size:18px;font-weight:600;">
+                        ${escapeHtml(t("welcomePills"))}
+                    </div>
                 </div>
 
                 ${errorMsg ? `<div class="error-banner" style="max-width:720px;">${escapeHtml(errorMsg)}</div>` : ""}
 
-                <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:24px;width:100%;max-width:1400px;">
+                <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:28px;width:100%;max-width:1440px;">
                     ${profiles
                         .map((p, idx) => {
                             const isLoading = loadingId === p.id;
                             const isActive = p.id === activeId;
+                            const initial = (p.name || "P").trim().charAt(0).toUpperCase();
                             return `
-                            <div class="panel" style="width:360px;padding:28px;gap:18px;text-align:left;${isActive ? "border-color:var(--accent);" : ""}">
+                            <div class="panel" style="width:400px;min-height:240px;padding:28px;gap:18px;text-align:left;${isActive ? "border-color:var(--accent);box-shadow:0 12px 32px rgba(0,0,0,0.45);" : ""}">
                                 <div style="display:flex;justify-content:space-between;align-items:center;">
-                                    <span class="brand-badge">${escapeHtml(p.type.toUpperCase())}</span>
-                                    ${isActive ? `<span style="color:var(--accent);font-size:16px;font-weight:700;">${escapeHtml(t("activeBadge"))}</span>` : ""}
+                                    <div style="display:flex;align-items:center;gap:12px;">
+                                        <div style="width:46px;height:46px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;border:1px solid var(--accent);">${escapeHtml(initial)}</div>
+                                        <span class="brand-badge">${escapeHtml(p.type.toUpperCase())}</span>
+                                    </div>
+                                    ${isActive ? `<span style="color:var(--accent);font-size:16px;font-weight:700;">● ${escapeHtml(t("activeBadge"))}</span>` : ""}
                                 </div>
-                                <div style="font-size:26px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                                <div style="font-size:28px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
                                     ${escapeHtml(p.name)}
                                 </div>
                                 <div style="display:flex;gap:12px;margin-top:auto;">
@@ -148,16 +155,20 @@ export function renderWelcomeView(container, ctx) {
                         })
                         .join("")}
 
-                    <button id="btn-add-playlist" class="hub-card" style="width:360px;min-height:210px;align-items:center;justify-content:center;text-align:center;border:2px dashed var(--accent);" data-focusable ${profiles.length === 0 ? 'data-autofocus="true"' : ""}>
-                        <div style="font-size:44px;color:var(--accent);margin-bottom:8px;">+</div>
+                    <button id="btn-add-playlist" class="hub-card" style="width:400px;min-height:240px;align-items:center;justify-content:center;text-align:center;border:2px dashed var(--accent);" data-focusable ${profiles.length === 0 ? 'data-autofocus="true"' : ""}>
+                        <div style="font-size:48px;color:var(--accent);margin-bottom:8px;">+</div>
                         <div class="hub-card-title" style="font-size:26px;">${escapeHtml(t("addNewPlaylist"))}</div>
                     </button>
 
-                    <button id="btn-try-demo" class="hub-card" style="width:360px;min-height:210px;align-items:center;justify-content:center;text-align:center;" data-focusable>
-                        <div style="font-size:40px;margin-bottom:8px;">▶</div>
+                    <button id="btn-try-demo" class="hub-card" style="width:400px;min-height:240px;align-items:center;justify-content:center;text-align:center;" data-focusable>
+                        <div style="font-size:44px;color:var(--accent);margin-bottom:8px;">▶</div>
                         <div class="hub-card-title" style="font-size:26px;">${escapeHtml(t("tryDemo"))}</div>
                         <div class="hub-card-meta">${escapeHtml(t("demoSubtitle"))}</div>
                     </button>
+                </div>
+
+                <div style="color:var(--text-muted);font-size:19px;letter-spacing:0.03em;">
+                    ${escapeHtml(t("remoteHint"))}
                 </div>
             </div>
         `;
