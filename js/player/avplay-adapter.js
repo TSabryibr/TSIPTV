@@ -14,6 +14,8 @@ export class AvPlayAdapter {
         this.callbacks = {};
         this.playToken = 0;
         this.seekToken = 0;
+        this.seekTimer = null;
+        this.sessionDisplayMode = null;
         this.wasPlayingBeforeSuspend = false;
         this._boundVideoHandlers = false;
     }
@@ -53,12 +55,14 @@ export class AvPlayAdapter {
     }
 
     getDisplayMode() {
-        return getSettings().displayMode || "PLAYER_DISPLAY_MODE_LETTER_BOX";
+        return this.sessionDisplayMode || getSettings().displayMode || "PLAYER_DISPLAY_MODE_LETTER_BOX";
     }
 
     setDisplayMode(mode) {
-        if (DISPLAY_MODES.indexOf(mode) < 0) return this.getDisplayMode();
-        updateSettings({ displayMode: mode });
+        if (DISPLAY_MODES.indexOf(mode) < 0) {
+            return { mode: this.getDisplayMode(), saved: true };
+        }
+        this.sessionDisplayMode = mode;
         if (this.isTizen) {
             try {
                 window.webapis.avplay.setDisplayMethod(mode);
@@ -66,7 +70,13 @@ export class AvPlayAdapter {
                 // Ignore
             }
         }
-        return mode;
+        let saved = true;
+        try {
+            updateSettings({ displayMode: mode });
+        } catch {
+            saved = false;
+        }
+        return { mode, saved };
     }
 
     cycleDisplayMode() {
@@ -322,12 +332,31 @@ export class AvPlayAdapter {
         return false;
     }
 
-    seekTo(targetMs, { onSuccess, onError } = {}) {
+    _clearSeekTimer() {
+        if (this.seekTimer) {
+            clearTimeout(this.seekTimer);
+            this.seekTimer = null;
+        }
+    }
+
+    seekTo(targetMs, { onSuccess, onError, timeoutMs = 9000 } = {}) {
         const duration = this.getDuration();
         const clamped = clampSeekTarget(targetMs, duration);
+        this._clearSeekTimer();
         this.seekToken += 1;
         const sToken = this.seekToken;
         const pToken = this.playToken;
+
+        const armTimeout = () => {
+            if (timeoutMs > 0) {
+                this.seekTimer = setTimeout(() => {
+                    if (sToken !== this.seekToken || pToken !== this.playToken) return;
+                    this.seekTimer = null;
+                    this.seekToken += 1;
+                    onError && onError(new Error("Seek timed out"));
+                }, timeoutMs);
+            }
+        };
 
         if (this.isTizen) {
             const avplay = window.webapis.avplay;
@@ -337,19 +366,23 @@ export class AvPlayAdapter {
                     onError && onError(new Error(`Cannot seek in state ${st}`));
                     return false;
                 }
+                armTimeout();
                 avplay.seekTo(
                     clamped,
                     () => {
                         if (sToken !== this.seekToken || pToken !== this.playToken) return;
+                        this._clearSeekTimer();
                         onSuccess && onSuccess(clamped);
                     },
                     (err) => {
                         if (sToken !== this.seekToken || pToken !== this.playToken) return;
+                        this._clearSeekTimer();
                         onError && onError(err instanceof Error ? err : new Error(String(err || "Seek failed")));
                     }
                 );
                 return true;
             } catch (err) {
+                this._clearSeekTimer();
                 if (sToken === this.seekToken && pToken === this.playToken) {
                     onError && onError(err instanceof Error ? err : new Error("Seek failed"));
                 }
@@ -359,14 +392,16 @@ export class AvPlayAdapter {
 
         if (this.videoEl && isFinite(this.videoEl.duration)) {
             const targetSec = clamped / 1000;
-            const onSeeked = () => {
-                if (sToken !== this.seekToken || pToken !== this.playToken) return;
-                onSuccess && onSuccess(clamped);
-            };
             if (Math.abs((this.videoEl.currentTime || 0) - targetSec) < 0.05) {
                 onSuccess && onSuccess(clamped);
                 return true;
             }
+            const onSeeked = () => {
+                if (sToken !== this.seekToken || pToken !== this.playToken) return;
+                this._clearSeekTimer();
+                onSuccess && onSuccess(clamped);
+            };
+            armTimeout();
             this.videoEl.addEventListener("seeked", onSeeked, { once: true });
             this.videoEl.currentTime = targetSec;
             return true;
@@ -433,11 +468,24 @@ export class AvPlayAdapter {
     }
 
     getVideoSize() {
-        if (this.isTizen && this.objectEl) {
-            return {
-                width: this.objectEl.clientWidth || 1920,
-                height: this.objectEl.clientHeight || 1080
+        if (this.isTizen) {
+            const parseDims = (items) => {
+                for (const item of items) {
+                    if (!item || item.type !== "VIDEO" || !item.extra_info) continue;
+                    try {
+                        const info = typeof item.extra_info === "string" ? JSON.parse(item.extra_info) : item.extra_info;
+                        const w = Number(info.Width || info.width || 0);
+                        const h = Number(info.Height || info.height || 0);
+                        if (w > 0 && h > 0) return { width: w, height: h };
+                    } catch {
+                        // Ignore malformed extra_info
+                    }
+                }
+                return null;
             };
+            const fromStream = parseDims(this.getCurrentStreamInfo());
+            if (fromStream) return fromStream;
+            return parseDims(this.getTracks("VIDEO"));
         }
         if (this.videoEl && this.videoEl.videoWidth) {
             return {
@@ -481,6 +529,7 @@ export class AvPlayAdapter {
     }
 
     close() {
+        this._clearSeekTimer();
         this.playToken += 1;
         this.seekToken += 1;
         this.customRect = null;

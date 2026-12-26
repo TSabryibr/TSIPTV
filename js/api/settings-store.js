@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS = {
     subtitleSize: "medium",
     subtitleBackground: "dark",
     subtitlePosition: "bottom",
+    subtitlesEnabled: true,
     qualityMode: "auto"
 };
 
@@ -70,6 +71,9 @@ export function validateSettingsPatch(patch) {
     }
     if ("subtitlePosition" in patch && SUBTITLE_POSITIONS.indexOf(patch.subtitlePosition) >= 0) {
         out.subtitlePosition = patch.subtitlePosition;
+    }
+    if ("subtitlesEnabled" in patch) {
+        out.subtitlesEnabled = Boolean(patch.subtitlesEnabled);
     }
     if ("qualityMode" in patch && QUALITY_MODES.indexOf(patch.qualityMode) >= 0) {
         out.qualityMode = patch.qualityMode;

@@ -61,7 +61,7 @@ export function renderPlayerView(container, ctx, media) {
     let durationMs = 0;
     let activeAudioIndex = null;
     let activeSubtitleIndex = null;
-    let subtitlesDisabled = false;
+    let subtitlesDisabled = !getSettings().subtitlesEnabled;
     let fallbackStep = 0;
     let reconnectCount = 0;
     let reconnectTimer = null;
@@ -108,7 +108,7 @@ export function renderPlayerView(container, ctx, media) {
         }
     };
 
-    const showOsd = () => {
+    const showOsd = (expectedState = null) => {
         const wasHidden = !osdVisible;
         osdVisible = true;
         const screen = container.querySelector(".player-screen");
@@ -125,7 +125,7 @@ export function renderPlayerView(container, ctx, media) {
         if (scrub || settingsDrawerEl || epgDrawerOpen) return;
 
         const osdSec = Number(getSettings().osdTimeoutSec);
-        const st = ctx.player.getPlaybackState();
+        const st = expectedState || ctx.player.getPlaybackState();
         if (osdSec === 0 && st === "PAUSED") return;
         const timeoutMs = (osdSec > 0 ? osdSec : 5) * 1000;
         osdTimer = setTimeout(() => {
@@ -276,6 +276,10 @@ export function renderPlayerView(container, ctx, media) {
             onError: () => {
                 isSeeking = false;
                 isBuffering = false;
+                const actualNow = ctx.player.getCurrentTime();
+                if (Number.isFinite(actualNow) && actualNow >= 0) {
+                    currentTimeMs = actualNow;
+                }
                 updateStatusOverlay();
                 updateSeekUi();
                 ctx.showToast(t("seekFailed"));
@@ -333,7 +337,15 @@ export function renderPlayerView(container, ctx, media) {
             },
             onError: () => {
                 isSeeking = false;
+                isBuffering = false;
+                const actualNow = ctx.player.getCurrentTime();
+                if (Number.isFinite(actualNow) && actualNow >= 0) {
+                    currentTimeMs = actualNow;
+                }
+                updateStatusOverlay();
+                updateSeekUi();
                 ctx.showToast(t("seekFailed"));
+                showOsd();
             }
         });
     };
@@ -506,9 +518,10 @@ export function renderPlayerView(container, ctx, media) {
             backdrop.querySelector("#btn-pset-close").addEventListener("click", closeSettingsDrawer);
 
             backdrop.querySelector("#btn-pset-aspect").addEventListener("click", () => {
-                const next = ctx.player.cycleDisplayMode();
+                const res = ctx.player.cycleDisplayMode();
                 const aspectBtn = container.querySelector("#btn-aspect");
-                if (aspectBtn) aspectBtn.textContent = `${t("aspectRatio")}: ${displayModeLabel(next)}`;
+                if (aspectBtn) aspectBtn.textContent = `${t("aspectRatio")}: ${displayModeLabel(res.mode)}`;
+                if (!res.saved) ctx.showToast(t("storageFull"));
                 renderDrawer("#btn-pset-aspect");
             });
 
@@ -528,6 +541,11 @@ export function renderPlayerView(container, ctx, media) {
                 const subInner = container.querySelector("#player-subtitle-inner");
                 if (subInner) subInner.textContent = "";
                 ctx.player.selectTrack("TEXT", -1);
+                try {
+                    updateSettings({ subtitlesEnabled: false });
+                } catch {
+                    ctx.showToast(t("storageFull"));
+                }
                 renderDrawer("#btn-psub-off");
             });
 
@@ -537,6 +555,11 @@ export function renderPlayerView(container, ctx, media) {
                     subtitlesDisabled = false;
                     if (ctx.player.selectTrack("TEXT", idx)) {
                         activeSubtitleIndex = idx;
+                    }
+                    try {
+                        updateSettings({ subtitlesEnabled: true });
+                    } catch {
+                        ctx.showToast(t("storageFull"));
                     }
                     renderDrawer(`[data-psub="${idx}"]`);
                 });
@@ -644,6 +667,9 @@ export function renderPlayerView(container, ctx, media) {
                 bufferingPercent = null;
                 reconnectCount = 0;
                 durationMs = dur || 0;
+                if (subtitlesDisabled) {
+                    ctx.player.selectTrack("TEXT", -1);
+                }
                 syncActiveTracksFromAdapter();
                 updateStatusOverlay();
                 updateSeekUi();
@@ -949,8 +975,8 @@ export function renderPlayerView(container, ctx, media) {
 
         container.querySelector("#btn-player-back").addEventListener("click", exitPlayer);
         container.querySelector("#btn-play-pause").addEventListener("click", () => {
-            ctx.player.togglePlayPause();
-            showOsd();
+            const isPlayingNow = ctx.player.togglePlayPause();
+            showOsd(isPlayingNow ? "PLAYING" : "PAUSED");
         });
 
         const seekBarEl = container.querySelector("#seek-bar");
@@ -1005,10 +1031,11 @@ export function renderPlayerView(container, ctx, media) {
 
         container.querySelector("#btn-aspect").addEventListener("click", () => {
             showOsd();
-            const next = ctx.player.cycleDisplayMode();
-            const label = displayModeLabel(next);
+            const res = ctx.player.cycleDisplayMode();
+            const label = displayModeLabel(res.mode);
             container.querySelector("#btn-aspect").textContent = `${t("aspectRatio")}: ${label}`;
-            ctx.showToast(`${t("aspectRatio")}: ${label}`);
+            if (!res.saved) ctx.showToast(t("storageFull"));
+            else ctx.showToast(`${t("aspectRatio")}: ${label}`);
         });
 
         container.querySelector("#btn-player-settings").addEventListener("click", openSettingsDrawer);
@@ -1089,11 +1116,23 @@ export function renderPlayerView(container, ctx, media) {
             cancelScrub(false);
         },
         onRemoteKey(action) {
+            if (action === "play") {
+                ctx.player.play();
+                showOsd("PLAYING");
+                return;
+            }
+            if (action === "pause") {
+                ctx.player.pause();
+                showOsd("PAUSED");
+                return;
+            }
+            if (action === "playPause") {
+                const isPlayingNow = ctx.player.togglePlayPause();
+                showOsd(isPlayingNow ? "PLAYING" : "PAUSED");
+                return;
+            }
             showOsd();
-            if (action === "play") ctx.player.play();
-            else if (action === "pause") ctx.player.pause();
-            else if (action === "playPause") ctx.player.togglePlayPause();
-            else if (action === "stop" || action === "back") {
+            if (action === "stop" || action === "back") {
                 if (scrub) {
                     cancelScrub(false);
                     return;

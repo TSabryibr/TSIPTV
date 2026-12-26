@@ -704,3 +704,85 @@ test("AvPlayAdapter.seekTo clamps target, reports error, and ignores stale seek 
     assert.equal(okCount, 1);
     assert.equal(okVal, 25000);
 });
+
+test("AvPlayAdapter.seekTo times out when AVPlay never invokes callback and ignores late callback", async () => {
+    let lateCb = null;
+    globalThis.window = {
+        innerWidth: 1920,
+        innerHeight: 1080,
+        webapis: {
+            avplay: {
+                open() {},
+                setDisplayRect() {},
+                setDisplayMethod() {},
+                setTimeoutForBuffering() {},
+                setStreamingProperty() {},
+                setListener() {},
+                getState() { return "PLAYING"; },
+                getDuration() { return 100000; },
+                stop() {},
+                close() {},
+                play() {},
+                prepareAsync() {},
+                seekTo(_ms, onOk) {
+                    lateCb = onOk;
+                }
+            }
+        }
+    };
+    globalThis.document = { getElementById: () => null };
+    const { AvPlayAdapter } = await import("../js/player/avplay-adapter.js");
+    const adapter = new AvPlayAdapter();
+
+    let okCount = 0;
+    let errCount = 0;
+    adapter.seekTo(30000, {
+        timeoutMs: 40,
+        onSuccess: () => { okCount += 1; },
+        onError: () => { errCount += 1; }
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(errCount, 1);
+    assert.equal(okCount, 0);
+
+    // Late callback after timeout must be ignored
+    lateCb();
+    assert.equal(okCount, 0);
+});
+
+test("AvPlayAdapter.getVideoSize uses stream dimensions instead of display rect and setDisplayMode handles storage failure", async () => {
+    let appliedMethod = null;
+    let streamInfo = [];
+    globalThis.localStorage = {
+        getItem: () => null,
+        setItem: () => { throw new Error("QuotaExceededError"); }
+    };
+    globalThis.window = {
+        innerWidth: 1920,
+        innerHeight: 1080,
+        webapis: {
+            avplay: {
+                setDisplayMethod(m) { appliedMethod = m; },
+                getCurrentStreamInfo() { return streamInfo; },
+                getTotalTrackInfo() { return []; }
+            }
+        }
+    };
+    globalThis.document = { getElementById: () => ({ clientWidth: 1920, clientHeight: 1080 }) };
+    const { AvPlayAdapter } = await import("../js/player/avplay-adapter.js");
+    const adapter = new AvPlayAdapter();
+
+    // No dimensions in stream info -> returns null instead of display rect 1920x1080
+    assert.equal(adapter.getVideoSize(), null);
+
+    // Stream info has 1280x720 -> returns actual video dimensions
+    streamInfo = [{ type: "VIDEO", extra_info: '{"Width":1280,"Height":720}' }];
+    assert.deepEqual(adapter.getVideoSize(), { width: 1280, height: 720 });
+
+    // Storage failure still applies display mode to AVPlay and reports saved: false
+    const res = adapter.setDisplayMode("PLAYER_DISPLAY_MODE_FULL_SCREEN");
+    assert.equal(appliedMethod, "PLAYER_DISPLAY_MODE_FULL_SCREEN");
+    assert.deepEqual(res, { mode: "PLAYER_DISPLAY_MODE_FULL_SCREEN", saved: false });
+    assert.equal(adapter.getDisplayMode(), "PLAYER_DISPLAY_MODE_FULL_SCREEN");
+    delete globalThis.localStorage;
+});
