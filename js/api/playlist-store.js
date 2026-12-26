@@ -234,6 +234,11 @@ export function isItemWatched(itemId, storage = null, profileId = null) {
     return entry.positionMs / entry.durationMs >= 0.9;
 }
 
+function writeAllScoped(store, key, nextAll) {
+    store.setItem(key, JSON.stringify(nextAll));
+    invalidateScopedCache(store, key);
+}
+
 /**
  * Persist resume progress without storing credentialed streamUrl strings.
  */
@@ -242,7 +247,7 @@ export function saveResumeProgress(itemId, entry, storage = null, profileId = nu
     if (!store || !itemId) return;
     const scope = resolveProfileScope(store, profileId);
     const all = readAllScoped(store, RESUME_KEY);
-    const map = all[scope] && typeof all[scope] === "object" ? all[scope] : {};
+    const prevMap = all[scope] && typeof all[scope] === "object" ? all[scope] : {};
 
     const sanitized = {
         type: entry.type || "vod",
@@ -256,13 +261,13 @@ export function saveResumeProgress(itemId, entry, storage = null, profileId = nu
         durationMs: entry.durationMs || 0,
         updatedAt: Date.now()
     };
-    map[itemId] = sanitized;
+    const nextMap = { ...prevMap, [itemId]: sanitized };
 
-    const entries = Object.entries(map).sort(
+    const entries = Object.entries(nextMap).sort(
         (a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0)
     );
-    all[scope] = Object.fromEntries(entries.slice(0, MAX_RESUME_ITEMS));
-    store.setItem(RESUME_KEY, JSON.stringify(all));
+    const nextAll = { ...all, [scope]: Object.fromEntries(entries.slice(0, MAX_RESUME_ITEMS)) };
+    writeAllScoped(store, RESUME_KEY, nextAll);
 }
 
 export function removeResumeProgress(itemId, storage = null, profileId = null) {
@@ -270,9 +275,10 @@ export function removeResumeProgress(itemId, storage = null, profileId = null) {
     if (!store || !itemId) return;
     const scope = resolveProfileScope(store, profileId);
     const all = readAllScoped(store, RESUME_KEY);
-    if (!all[scope]) return;
-    delete all[scope][itemId];
-    store.setItem(RESUME_KEY, JSON.stringify(all));
+    if (!all[scope] || !all[scope][itemId]) return;
+    const nextScope = { ...all[scope] };
+    delete nextScope[itemId];
+    writeAllScoped(store, RESUME_KEY, { ...all, [scope]: nextScope });
 }
 
 export function clearResumeHistory(storage = null, profileId = null) {
@@ -281,8 +287,9 @@ export function clearResumeHistory(storage = null, profileId = null) {
     const scope = resolveProfileScope(store, profileId);
     const all = readAllScoped(store, RESUME_KEY);
     if (all[scope]) {
-        delete all[scope];
-        store.setItem(RESUME_KEY, JSON.stringify(all));
+        const nextAll = { ...all };
+        delete nextAll[scope];
+        writeAllScoped(store, RESUME_KEY, nextAll);
     }
 }
 
@@ -309,19 +316,20 @@ export function toggleFavorite(type, itemId, storage = null, profileId = null) {
     if (!store || !type || !itemId) return false;
     const scope = resolveProfileScope(store, profileId);
     const all = readAllScoped(store, FAVORITES_KEY);
-    const favs = all[scope] || { live: {}, vod: {}, series: {} };
-    if (!favs[type]) favs[type] = {};
+    const prevFavs = all[scope] || { live: {}, vod: {}, series: {} };
+    const prevTypeMap = prevFavs[type] || {};
+    const nextTypeMap = { ...prevTypeMap };
 
     let added;
-    if (favs[type][itemId]) {
-        delete favs[type][itemId];
+    if (nextTypeMap[itemId]) {
+        delete nextTypeMap[itemId];
         added = false;
     } else {
-        favs[type][itemId] = true;
+        nextTypeMap[itemId] = true;
         added = true;
     }
-    all[scope] = favs;
-    store.setItem(FAVORITES_KEY, JSON.stringify(all));
+    const nextFavs = { ...prevFavs, [type]: nextTypeMap };
+    writeAllScoped(store, FAVORITES_KEY, { ...all, [scope]: nextFavs });
     return added;
 }
 
@@ -437,8 +445,7 @@ export function recordRecentChannel(channelId, storage = null, profileId = null)
     const all = readAllScoped(store, RECENT_CHANNELS_KEY);
     const list = Array.isArray(all[scope]) ? all[scope] : [];
     const updated = [channelId, ...list.filter((id) => id !== channelId)].slice(0, MAX_RECENT_CHANNELS);
-    all[scope] = updated;
-    store.setItem(RECENT_CHANNELS_KEY, JSON.stringify(all));
+    writeAllScoped(store, RECENT_CHANNELS_KEY, { ...all, [scope]: updated });
     return updated;
 }
 
@@ -513,10 +520,9 @@ export function setParentalPin(pin, storage = null, profileId = null) {
     if (!store) return;
     const scope = resolveProfileScope(store, profileId);
     const all = readAllScoped(store, PARENTAL_KEY);
-    const cfg = all[scope] || { pin: "", lockedCategories: {} };
-    cfg.pin = hashPin(pin, scope);
-    all[scope] = cfg;
-    store.setItem(PARENTAL_KEY, JSON.stringify(all));
+    const prevCfg = all[scope] || { pin: "", lockedCategories: {} };
+    const nextCfg = { ...prevCfg, pin: hashPin(pin, scope) };
+    writeAllScoped(store, PARENTAL_KEY, { ...all, [scope]: nextCfg });
 }
 
 export function isCategoryLocked(catId, storage = null, profileId = null) {
@@ -530,13 +536,13 @@ export function toggleCategoryLock(catId, storage = null, profileId = null) {
     if (!store || !catId) return false;
     const scope = resolveProfileScope(store, profileId);
     const all = readAllScoped(store, PARENTAL_KEY);
-    const cfg = all[scope] || { pin: "", lockedCategories: {} };
-    if (!cfg.lockedCategories) cfg.lockedCategories = {};
-    const next = !cfg.lockedCategories[catId];
-    if (next) cfg.lockedCategories[catId] = true;
-    else delete cfg.lockedCategories[catId];
-    all[scope] = cfg;
-    store.setItem(PARENTAL_KEY, JSON.stringify(all));
+    const prevCfg = all[scope] || { pin: "", lockedCategories: {} };
+    const nextLocked = { ...(prevCfg.lockedCategories || {}) };
+    const next = !nextLocked[catId];
+    if (next) nextLocked[catId] = true;
+    else delete nextLocked[catId];
+    const nextCfg = { ...prevCfg, lockedCategories: nextLocked };
+    writeAllScoped(store, PARENTAL_KEY, { ...all, [scope]: nextCfg });
     return next;
 }
 

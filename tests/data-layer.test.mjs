@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseM3U } from "../js/api/m3u.js";
+import { loadM3UPlaylist, parseM3U } from "../js/api/m3u.js";
 import { loadXtreamPlaylist, loadXtreamSeriesInfo } from "../js/api/xtream.js";
 import {
     getPlaylistConfig,
@@ -479,4 +479,81 @@ test("AvPlayAdapter stale prepareAsync callback does not close active stream", a
     firstSuccessCb();
     assert.equal(closeCalls, closeAfterSecond, "Stale prepareAsync must not close the new stream");
     assert.ok(closeAfterFirst >= 1);
+});
+
+test("parseM3U rejects non-HTTP/HTTPS protocols", () => {
+    const sample = `#EXTM3U
+#EXTINF:-1,Local File
+file:///etc/passwd
+#EXTINF:-1,FTP Stream
+ftp://example.com/live.ts
+#EXTINF:-1,Valid Stream
+https://example.com/live.m3u8
+`;
+    const parsed = parseM3U(sample, "https://example.com/list.m3u");
+    assert.equal(parsed.channels.length, 1);
+    assert.equal(parsed.channels[0].name, "Valid Stream");
+    assert.equal(parsed.movies.length, 0);
+});
+
+test("loadM3UPlaylist resolves relative URLs against final redirected res.url", async () => {
+    const fakeFetch = async () => ({
+        ok: true,
+        url: "https://cdn.final.test/playlists/sub/main.m3u",
+        text: async () => "#EXTM3U\n#EXTINF:-1,News\n../streams/news.m3u8\n"
+    });
+    const parsed = await loadM3UPlaylist("https://short.test/p", fakeFetch);
+    assert.equal(parsed.channels.length, 1);
+    assert.equal(parsed.channels[0].streamUrl, "https://cdn.final.test/playlists/streams/news.m3u8");
+});
+
+test("QrPairingSession rejects payload arriving after TTL expires during a long poll", async () => {
+    let received = null;
+    let statusMsg = "";
+    let session = null;
+    const fakeFetch = async () => {
+        // Force session expiry while poll is in flight
+        session.expiresAt = Date.now() - 10;
+        const key = await crypto.subtle.importKey("raw", session.keyBytes, "AES-GCM", false, ["encrypt"]);
+        const iv = new Uint8Array(12).fill(5);
+        const plain = JSON.stringify({ type: "m3u", m3uUrl: "http://tv.test/list.m3u" });
+        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(plain)));
+        const body = JSON.stringify({
+            v: 1,
+            iv: Buffer.from(iv).toString("base64"),
+            ct: Buffer.from(ct).toString("base64")
+        });
+        return { ok: true, text: async () => body };
+    };
+    session = new QrPairingSession(
+        (p) => { received = p; },
+        (msg) => { statusMsg = msg; },
+        60000,
+        fakeFetch
+    );
+    session.start();
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(received, null);
+    assert.ok(statusMsg.toLowerCase().includes("expired"));
+});
+
+test("storage cache invalidates on write and avoids phantom state when setItem throws", () => {
+    const map = new Map();
+    let failWrites = false;
+    const storage = {
+        getItem: (k) => (map.has(k) ? map.get(k) : null),
+        setItem: (k, v) => {
+            if (failWrites) throw new Error("QuotaExceededError");
+            map.set(k, String(v));
+        },
+        removeItem: (k) => map.delete(k)
+    };
+    const p1 = saveProfile({ type: "m3u", name: "Test", m3uUrl: "http://a/1.m3u" }, storage);
+    assert.equal(isFavorite("live", "ch-1", storage, p1.id), false);
+    toggleFavorite("live", "ch-1", storage, p1.id);
+    assert.equal(isFavorite("live", "ch-1", storage, p1.id), true);
+
+    failWrites = true;
+    assert.throws(() => toggleFavorite("live", "ch-2", storage, p1.id), /QuotaExceededError/);
+    assert.equal(isFavorite("live", "ch-2", storage, p1.id), false);
 });

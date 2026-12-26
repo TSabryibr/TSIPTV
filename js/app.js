@@ -147,8 +147,10 @@ class App {
         }
         if (this.focus.scopeStack.length > 0) {
             const top = this.focus.scopeStack[this.focus.scopeStack.length - 1];
+            const onCancel = top && top.scope && typeof top.scope._onCancel === "function" ? top.scope._onCancel : null;
             if (top && top.scope) top.scope.remove();
             this.focus.popScope();
+            if (onCancel) onCancel();
             return;
         }
         if (this.currentView === "player" && this.playerController) {

@@ -152,7 +152,7 @@ export class PairingAccumulator {
  * Pauses polling when the document is hidden (e.g. prelaunch or backgrounded).
  */
 export class QrPairingSession {
-    constructor(onPayload, onProgress = null, ttlMs = PAIRING_TTL_MS) {
+    constructor(onPayload, onProgress = null, ttlMs = PAIRING_TTL_MS, fetchImpl = fetch) {
         const { code, topic } = generateHighEntropyTopic(16);
         this.code = code;
         this.topic = topic;
@@ -168,6 +168,7 @@ export class QrPairingSession {
         this.onPayload = onPayload;
         this.onProgress = onProgress;
         this.ttlMs = ttlMs;
+        this.fetchImpl = fetchImpl;
         this.expiresAt = Date.now() + ttlMs;
         this.timer = null;
         this.abortController = null;
@@ -199,35 +200,59 @@ export class QrPairingSession {
                     this.onProgress && this.onProgress("Pairing code expired. Reopen Setup to generate a new code.", null);
                     return;
                 }
-                this.abortController = typeof AbortController !== "undefined" ? new AbortController() : null;
-                const reqTimeout = this.abortController
+                const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+                this.abortController = controller;
+                const reqTimeout = controller
                     ? setTimeout(() => {
-                          if (this.abortController) this.abortController.abort();
+                          controller.abort();
                       }, 25000)
                     : null;
+                let raw = "";
                 try {
-                    const res = await fetch(`https://ppng.io/${encodeURIComponent(this.topic)}`, {
-                        signal: this.abortController ? this.abortController.signal : undefined
+                    const res = await this.fetchImpl(`https://ppng.io/${encodeURIComponent(this.topic)}`, {
+                        signal: controller ? controller.signal : undefined
                     });
-                    if (reqTimeout) clearTimeout(reqTimeout);
                     if (!res.ok) {
                         await new Promise((r) => setTimeout(r, 2000));
                         continue;
                     }
-                    const raw = await res.text();
-                    if (!this.running || !raw) continue;
-                    const decrypted = await decryptPairingEnvelope(raw, this.keyBytes, this.requireEncrypted);
-                    if (!decrypted) continue;
-                    const step = this.accumulator.push(decrypted);
-                    if (step.status === "complete") {
-                        this.stop();
-                        this.onPayload && this.onPayload(step.payload);
-                        return;
-                    }
+                    raw = await res.text();
                 } catch {
-                    if (reqTimeout) clearTimeout(reqTimeout);
                     if (!this.running) return;
                     await new Promise((r) => setTimeout(r, 1500));
+                    continue;
+                } finally {
+                    if (reqTimeout) clearTimeout(reqTimeout);
+                    if (this.abortController === controller) {
+                        this.abortController = null;
+                    }
+                }
+
+                if (!this.running) return;
+                if (this.isExpired()) {
+                    this.stop();
+                    this.onProgress && this.onProgress("Pairing code expired. Reopen Setup to generate a new code.", null);
+                    return;
+                }
+                if (!raw) continue;
+                const decrypted = await decryptPairingEnvelope(raw, this.keyBytes, this.requireEncrypted);
+                if (!this.running || this.isExpired()) {
+                    if (this.isExpired()) {
+                        this.stop();
+                        this.onProgress && this.onProgress("Pairing code expired. Reopen Setup to generate a new code.", null);
+                    }
+                    return;
+                }
+                if (!decrypted) continue;
+                const step = this.accumulator.push(decrypted);
+                if (step.status === "complete") {
+                    if (!this.running || this.isExpired()) {
+                        this.stop();
+                        return;
+                    }
+                    this.stop();
+                    this.onPayload && this.onPayload(step.payload);
+                    return;
                 }
             }
         };

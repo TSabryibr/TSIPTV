@@ -92,12 +92,28 @@ export function parseM3U(text, baseUrl = "") {
         if (!/^https?:\/\//i.test(resolvedUrl)) {
             if (baseUrl && !resolvedUrl.startsWith("#")) {
                 try {
-                    resolvedUrl = new URL(resolvedUrl, baseUrl).toString();
+                    const resolved = new URL(resolvedUrl, baseUrl);
+                    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
+                        pendingMeta = null;
+                        continue;
+                    }
+                    resolvedUrl = resolved.toString();
                 } catch {
                     pendingMeta = null;
                     continue;
                 }
             } else {
+                pendingMeta = null;
+                continue;
+            }
+        } else {
+            try {
+                const parsedUrl = new URL(resolvedUrl);
+                if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+                    pendingMeta = null;
+                    continue;
+                }
+            } catch {
                 pendingMeta = null;
                 continue;
             }
@@ -175,7 +191,8 @@ export async function loadM3UPlaylist(m3uUrl, fetchImpl = fetch, timeoutMs = 200
             throw new Error(`Failed to fetch M3U (${res.status} ${res.statusText})`);
         }
         const text = await res.text();
-        const parsed = parseM3U(text, cleanUrl);
+        const finalUrl = res.url || cleanUrl;
+        const parsed = parseM3U(text, finalUrl);
         if (parsed.channels.length === 0 && parsed.movies.length === 0) {
             throw new Error("No playable streams found in M3U playlist");
         }

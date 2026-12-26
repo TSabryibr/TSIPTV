@@ -17,55 +17,83 @@ export function renderSetupView(container, ctx, params = {}) {
     let errorMsg = "";
     let pairingStatus = t("qrHint");
 
-    const pairing = new QrPairingSession(
-        async (payload) => {
-            ctx.showToast(t("playlistReceived"));
-            confirmPairingPayload(payload);
-        },
-        (statusText, step) => {
-            pairingStatus = statusText;
-            const statusEl = container.querySelector("#qr-status");
-            if (statusEl) statusEl.textContent = statusText;
-            if (step && step.serverUrl) {
-                const srv = container.querySelector("#inp-server");
-                if (srv) srv.value = step.serverUrl;
-            }
-            if (step && step.username) {
-                const usr = container.querySelector("#inp-user");
-                if (usr) usr.value = step.username;
-            }
-            ctx.showToast(statusText);
+    let pairing = null;
+
+    function extractHost(rawUrl) {
+        try {
+            const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `http://${rawUrl}`;
+            return new URL(normalized).hostname || "server";
+        } catch {
+            return "server";
         }
-    );
-    pairing.start();
+    }
+
+    function startNewPairingSession(shouldRender = false) {
+        if (pairing) pairing.stop();
+        pairingStatus = t("qrHint");
+        pairing = new QrPairingSession(
+            async (payload) => {
+                ctx.showToast(t("playlistReceived"));
+                confirmPairingPayload(payload);
+            },
+            (statusText, step) => {
+                pairingStatus = statusText;
+                const statusEl = container.querySelector("#qr-status");
+                if (statusEl) statusEl.textContent = statusText;
+                if (step && step.serverUrl) {
+                    const srv = container.querySelector("#inp-server");
+                    if (srv) srv.value = step.serverUrl;
+                }
+                if (step && step.username) {
+                    const usr = container.querySelector("#inp-user");
+                    if (usr) usr.value = step.username;
+                }
+                ctx.showToast(statusText);
+            }
+        );
+        pairing.start();
+        if (shouldRender) {
+            render();
+        }
+    }
+
+    startNewPairingSession(false);
 
     function confirmPairingPayload(payload) {
-        const targetLabel =
-            payload.type === "xtream"
-                ? `${payload.name || payload.username || "Xtream"} (${payload.serverUrl})`
-                : `${payload.name || "M3U"} (${payload.m3uUrl})`;
+        const rawUrl = payload.type === "xtream" ? payload.serverUrl : payload.m3uUrl;
+        const host = extractHost(rawUrl);
+        const displayName =
+            (payload.name && payload.name.trim()) ||
+            (payload.type === "xtream" ? "Xtream" : "M3U");
+        const targetLabel = `${displayName} (${host})`;
+
         const backdrop = document.createElement("div");
         backdrop.className = "modal-backdrop";
         backdrop.setAttribute("data-focus-scope", "true");
         backdrop.innerHTML = `
             <div class="modal-card" style="width:680px;flex-direction:column;gap:20px;">
                 <h2 style="font-size:32px;font-weight:700;">${escapeHtml(t("confirmPairingTitle"))}</h2>
-                <p style="color:var(--text-secondary);font-size:21px;word-break:break-all;">${escapeHtml(targetLabel)}</p>
+                <p style="color:var(--text-secondary);font-size:21px;word-break:break-word;">${escapeHtml(targetLabel)}</p>
                 <div style="display:flex;gap:14px;">
                     <button id="btn-pair-ok" class="btn btn-primary" data-focusable data-autofocus="true">${escapeHtml(t("confirmPairingBtn"))}</button>
                     <button id="btn-pair-cancel" class="btn btn-secondary" data-focusable>${escapeHtml(t("cancel"))}</button>
                 </div>
             </div>
         `;
-        const close = () => {
+        const cancelAndRegenerate = () => {
             backdrop.remove();
             ctx.focus.popScope();
+            startNewPairingSession(true);
+        };
+        backdrop._onCancel = () => {
+            startNewPairingSession(true);
         };
         backdrop.querySelector("#btn-pair-ok").addEventListener("click", async () => {
-            close();
+            backdrop.remove();
+            ctx.focus.popScope();
             await handleConnect(payload);
         });
-        backdrop.querySelector("#btn-pair-cancel").addEventListener("click", close);
+        backdrop.querySelector("#btn-pair-cancel").addEventListener("click", cancelAndRegenerate);
         document.body.appendChild(backdrop);
         ctx.focus.pushScope(backdrop);
     }
