@@ -1,7 +1,9 @@
 import { applyCategoryPreferences, getCatalogPreferences, isItemHidden } from "../api/catalog-preferences.js";
 import {
+    clearResumeHistory,
     getActiveProfileId,
     getParentalConfig,
+    getResumeList,
     getResumeMap,
     isCategoryLocked,
     isFavorite,
@@ -32,6 +34,7 @@ export function renderSeriesView(container, ctx) {
         return [
             { id: "all", name: t("allSeries") },
             { id: "favorites", name: `★ ${t("favorites")}` },
+            { id: "history", name: `🕒 ${t("history")}` },
             ...applyCategoryPreferences(rawCategories, "series", prefs, false, ctx.store.config)
         ];
     }
@@ -39,6 +42,20 @@ export function renderSeriesView(container, ctx) {
     function getFilteredSeries() {
         const q = searchQuery.trim().toLowerCase();
         const prefs = getCatalogPreferences(null, profileId);
+        if (selectedCatId === "history") {
+            const seenSeries = new Set();
+            const out = [];
+            for (const item of getResumeList(null, profileId)) {
+                if (item.type !== "episode" || !item.seriesId || seenSeries.has(item.seriesId)) continue;
+                seenSeries.add(item.seriesId);
+                const ser = allSeries.find((s) => s.seriesId === item.seriesId);
+                if (!ser) continue;
+                if (isCategoryLocked(ser.categoryId) || isItemHidden("series", ser.id, ser.categoryId, prefs, ctx.store.config)) continue;
+                if (q && !ser.name.toLowerCase().includes(q)) continue;
+                out.push(ser);
+            }
+            return out;
+        }
         return allSeries.filter((s) => {
             if (isItemHidden("series", s.id, s.categoryId, prefs, ctx.store.config)) return false;
             if (selectedCatId === "favorites") {
@@ -260,7 +277,7 @@ export function renderSeriesView(container, ctx) {
         const categories = getCategories();
         const filtered = getFilteredSeries();
         const hasPin = Boolean(getParentalConfig().pin);
-        const canLock = hasPin && selectedCatId !== "all" && selectedCatId !== "favorites";
+        const canLock = hasPin && selectedCatId !== "all" && selectedCatId !== "favorites" && selectedCatId !== "history";
         const locked = isCategoryLocked(selectedCatId);
 
         container.innerHTML = `
@@ -271,6 +288,7 @@ export function renderSeriesView(container, ctx) {
                     <span id="series-count-badge" class="brand-badge">${filtered.length}</span>
                 </div>
                 <div class="top-actions">
+                    ${selectedCatId === "history" && filtered.length > 0 ? `<button id="btn-clear-series-history" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("clearHistorySection"))}</button>` : ""}
                     ${!isKids ? `<button id="btn-manage-cats" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("manageCategories"))}</button>` : ""}
                     ${canLock ? `<button id="btn-lock-cat" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(locked ? t("unlockCategory") : t("lockCategory"))}</button>` : ""}
                     <input id="inp-series-search" class="tv-input" style="width:380px;padding:10px 16px;" type="text" placeholder="${escapeHtml(t("searchSeries"))}" value="${escapeHtml(searchQuery)}" data-focusable />
@@ -293,6 +311,18 @@ export function renderSeriesView(container, ctx) {
         `;
 
         container.querySelector("#btn-back").addEventListener("click", () => ctx.navigate("home"));
+        const clearHistBtn = container.querySelector("#btn-clear-series-history");
+        if (clearHistBtn) {
+            clearHistBtn.addEventListener("click", () => {
+                try {
+                    clearResumeHistory(null, profileId, "episode");
+                    ctx.showToast(t("historyCleared"));
+                } catch {
+                    ctx.showToast(t("storageFull"));
+                }
+                render();
+            });
+        }
         const manageBtn = container.querySelector("#btn-manage-cats");
         if (manageBtn) {
             manageBtn.addEventListener("click", () => {

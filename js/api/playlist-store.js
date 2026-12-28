@@ -422,16 +422,25 @@ export function removeResumeProgress(itemId, storage = null, profileId = null) {
     writeAllScoped(store, RESUME_KEY, { ...all, [scope]: nextScope });
 }
 
-export function clearResumeHistory(storage = null, profileId = null) {
+export function clearResumeHistory(storage = null, profileId = null, typeFilter = null) {
     const store = getStorage(storage);
     if (!store) return;
     const scope = resolveProfileScope(store, profileId);
     const all = readAllScoped(store, RESUME_KEY);
-    if (all[scope]) {
+    if (!all[scope]) return;
+    if (!typeFilter) {
         const nextAll = { ...all };
         delete nextAll[scope];
         writeAllScoped(store, RESUME_KEY, nextAll);
+        return;
     }
+    const nextScope = {};
+    for (const [id, entry] of Object.entries(all[scope])) {
+        if (!entry || entry.type !== typeFilter) {
+            nextScope[id] = entry;
+        }
+    }
+    writeAllScoped(store, RESUME_KEY, { ...all, [scope]: nextScope });
 }
 
 export function getFavoritesMap(storage = null, profileId = null) {

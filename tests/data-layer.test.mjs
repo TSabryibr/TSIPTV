@@ -1112,3 +1112,20 @@ test("setParentalPin refuses to clear PIN while profile is in Kids Mode", async 
     mod.setParentalPin("", storage, p1.id);
     assert.equal(mod.getParentalConfig(storage, p1.id).pin, "");
 });
+
+test("clearResumeHistory with typeFilter clears vod and episode histories independently", async () => {
+    const mod = await import("../js/api/playlist-store.js");
+    const storage = createMemoryStorage();
+    const p1 = mod.saveProfile({ type: "m3u", name: "P1", m3uUrl: "http://a.test/1.m3u" }, storage);
+    saveResumeProgress("mov-1", { type: "vod", title: "Movie 1", positionMs: 20000, durationMs: 100000 }, storage, p1.id);
+    saveResumeProgress("ep-1", { type: "episode", title: "Show • S1E1", seriesId: "ser-1", positionMs: 30000, durationMs: 90000 }, storage, p1.id);
+
+    mod.clearResumeHistory(storage, p1.id, "vod");
+    let list = getResumeList(storage, p1.id);
+    assert.equal(list.some((x) => x.id === "mov-1"), false);
+    assert.equal(list.some((x) => x.id === "ep-1"), true);
+
+    mod.clearResumeHistory(storage, p1.id, "episode");
+    list = getResumeList(storage, p1.id);
+    assert.equal(list.length, 0);
+});

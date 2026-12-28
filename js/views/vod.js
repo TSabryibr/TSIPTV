@@ -1,7 +1,9 @@
 import { applyCategoryPreferences, getCatalogPreferences, isItemHidden } from "../api/catalog-preferences.js";
 import {
+    clearResumeHistory,
     getActiveProfileId,
     getParentalConfig,
+    getResumeList,
     getResumeMap,
     isCategoryLocked,
     isFavorite,
@@ -40,6 +42,7 @@ export function renderVodView(container, ctx) {
         return [
             { id: "all", name: t("allMovies") },
             { id: "favorites", name: `★ ${t("favorites")}` },
+            { id: "history", name: `🕒 ${t("history")}` },
             ...applyCategoryPreferences(rawCategories, "vod", prefs, false, ctx.store.config)
         ];
     }
@@ -47,6 +50,20 @@ export function renderVodView(container, ctx) {
     function getFilteredMovies() {
         const q = searchQuery.trim().toLowerCase();
         const prefs = getCatalogPreferences(null, profileId);
+        if (selectedCatId === "history") {
+            const seen = new Set();
+            const out = [];
+            for (const item of getResumeList(null, profileId)) {
+                if (item.type !== "vod" || seen.has(item.id)) continue;
+                seen.add(item.id);
+                const movie = ctx.store.resolveVodById(item.id);
+                if (!movie) continue;
+                if (isCategoryLocked(movie.categoryId) || isItemHidden("vod", movie.id, movie.categoryId, prefs, ctx.store.config)) continue;
+                if (q && !movie.name.toLowerCase().includes(q)) continue;
+                out.push(movie);
+            }
+            return out;
+        }
         return allMovies.filter((m) => {
             if (isItemHidden("vod", m.id, m.categoryId, prefs, ctx.store.config)) return false;
             if (selectedCatId === "favorites") {
@@ -256,7 +273,7 @@ export function renderVodView(container, ctx) {
         const categories = getCategories();
         const filtered = getFilteredMovies();
         const hasPin = Boolean(getParentalConfig().pin);
-        const canLock = hasPin && selectedCatId !== "all" && selectedCatId !== "favorites";
+        const canLock = hasPin && selectedCatId !== "all" && selectedCatId !== "favorites" && selectedCatId !== "history";
         const locked = isCategoryLocked(selectedCatId);
 
         container.innerHTML = `
@@ -267,6 +284,7 @@ export function renderVodView(container, ctx) {
                     <span id="vod-count-badge" class="brand-badge">${filtered.length}</span>
                 </div>
                 <div class="top-actions">
+                    ${selectedCatId === "history" && filtered.length > 0 ? `<button id="btn-clear-vod-history" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("clearHistorySection"))}</button>` : ""}
                     ${!isKids ? `<button id="btn-manage-cats" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(t("manageCategories"))}</button>` : ""}
                     ${canLock ? `<button id="btn-lock-cat" class="btn btn-secondary btn-sm" data-focusable>${escapeHtml(locked ? t("unlockCategory") : t("lockCategory"))}</button>` : ""}
                     <input id="inp-vod-search" class="tv-input" style="width:380px;padding:10px 16px;" type="text" placeholder="${escapeHtml(t("searchMovies"))}" value="${escapeHtml(searchQuery)}" data-focusable />
@@ -289,6 +307,18 @@ export function renderVodView(container, ctx) {
         `;
 
         container.querySelector("#btn-back").addEventListener("click", () => ctx.navigate("home"));
+        const clearHistBtn = container.querySelector("#btn-clear-vod-history");
+        if (clearHistBtn) {
+            clearHistBtn.addEventListener("click", () => {
+                try {
+                    clearResumeHistory(null, profileId, "vod");
+                    ctx.showToast(t("historyCleared"));
+                } catch {
+                    ctx.showToast(t("storageFull"));
+                }
+                render();
+            });
+        }
         const manageBtn = container.querySelector("#btn-manage-cats");
         if (manageBtn) {
             manageBtn.addEventListener("click", () => {
